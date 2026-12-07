@@ -1,0 +1,121 @@
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">Horus <span>DevTool</span></div>
+
+    <nav class="nav" aria-label="Secciones de la herramienta">
+      <a
+        class="home"
+        routerLink="/"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        ariaCurrentWhenActive="page"
+        title="Inicio"
+        >Inicio</a
+      >
+
+      @for (section of sections; track section.id) {
+        <div class="section">
+          <h2 class="section-label">{{ section.label }}</h2>
+          @if (section.items.length) {
+            <ul>
+              @for (item of section.items; track item.link) {
+                <li>
+                  <a
+                    [routerLink]="item.link"
+                    routerLinkActive="active"
+                    ariaCurrentWhenActive="page"
+                    [title]="item.hint"
+                    >{{ item.label }}</a
+                  >
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="section-empty">{{ section.emptyNote }}</p>
+          }
+        </div>
+      }
+    </nav>
+
+    <section class="aws-session-status" aria-label="Estado de sesión AWS">
+      <h2 class="aws-session-status__title">Sesión AWS</h2>
+      <div class="aws-session-status__row">
+        <span
+          class="aws-session-status__dot"
+          [class.aws-session-status__dot--ok]="awsStatusTone() === 'ok'"
+          [class.aws-session-status__dot--warn]="awsStatusTone() === 'warn'"
+          [class.aws-session-status__dot--danger]="awsStatusTone() === 'danger'"
+        ></span>
+        <span>{{ awsStatusLabel() }}</span>
+      </div>
+      @if (awsStatusMeta(); as meta) {
+        <p class="aws-session-status__meta">{{ meta }}</p>
+      }
+      <button type="button" class="secondary aws-session-status__action" (click)="startAwsLogin()">
+        {{ awsActionLabel() }}
+      </button>
+      @if (awsSession.status()?.active) {
+        <button type="button" class="secondary aws-session-status__action" (click)="logoutAws()">
+          Cerrar sesión AWS
+        </button>
+      }
+      @if (awsSession.logoutError(); as error) {
+        <p class="muted hint-error">{{ error }}</p>
+      }
+    </section>
+
+    <button
+      type="button"
+      class="theme-toggle"
+      aria-label="Alternar modo oscuro"
+      [attr.aria-pressed]="theme.isDark()"
+      (click)="theme.toggle()"
+    >
+      {{ theme.isDark() ? 'Modo claro' : 'Modo oscuro' }}
+    </button>
+  </aside>
+
+  <main>
+    <router-outlet />
+  </main>
+
+  <app-notice-modal
+    [open]="awsPromptOpen()"
+    [title]="awsPromptTitle()"
+    tone="default"
+    [confirmLabel]="awsPromptConfirmLabel()"
+    (confirmed)="startAwsLogin()"
+    (closed)="dismissAwsPrompt()"
+  >
+    @if (awsSessionExpiryNote(); as note) {
+      <p class="muted">{{ note }}</p>
+    }
+    @if (awsSession.login(); as login) {
+      @if (awsSession.loginBusy()) {
+        <p class="muted">Esperando autorización en el navegador…</p>
+        <p>
+          <a [href]="login.verification_uri_complete || login.verification_uri" target="_blank" rel="noopener">
+            Abrir página de verificación
+          </a>
+        </p>
+      }
+    }
+    @if (awsSession.loginError(); as loginError) {
+      <p class="muted hint-error">{{ loginError }}</p>
+    }
+  </app-notice-modal>
+
+  <app-notice-modal
+    [open]="awsAuthenticatedOpen()"
+    title="Sesión de AWS autenticada"
+    tone="aviso"
+    confirmLabel="Continuar"
+    (closed)="closeAwsAuthenticated()"
+  >
+    @if (awsSession.status(); as status) {
+      <div class="callout ok">
+        Sesión activa para <strong>{{ status.profile }}</strong>@if (awsAuthenticatedMeta(); as meta) {<span>. {{ meta }}</span>}
+      </div>
+    }
+  </app-notice-modal>
+</div>

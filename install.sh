@@ -1,0 +1,859 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# install.sh — Bootstrap de horus-devtool.
+#
+# Garantiza el toolchain (Python, Node/npm, Angular CLI) en las versiones
+# definidas en backend/config/env.base(.example), instala dependencias y deja
+# `horus` listo en el PATH. Es idempotente: se puede correr varias veces.
+#
+# Uso (desde el repo):
+#   bash install.sh
+#
+# Uso (one-liner, instala/clona si hace falta):
+#   bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/install.sh)
+#
+# (la forma con pipe `curl ... | bash` también funciona, pero no puede recargar
+#  la shell actual automáticamente; en ese caso ejecuta: source ~/.bashrc)
+#
+# Variables opcionales:
+#   HORUS_REPO_URL     URL git para clonar (default: origin de este repo)
+#   HORUS_INSTALL_DIR  Directorio destino si se clona (default: $PWD/horus-devtool)
+#   HORUS_PYTHON_VERSION / HORUS_NODE_VERSION / HORUS_NPM_VERSION / HORUS_ANGULAR_CLI_VERSION
+#                      Sobrescriben las versiones del env.base
+# ─────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+# --- Colores (sin depender de rich; esto corre antes de Python) --------------
+if [ -t 1 ]; then
+  C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'; C_RED=$'\033[31m'; C_CYAN=$'\033[36m'; C_RESET=$'\033[0m'
+else
+  C_GREEN=""; C_YELLOW=""; C_RED=""; C_CYAN=""; C_RESET=""
+fi
+info()    { printf '%s[horus]%s %s\n' "$C_CYAN" "$C_RESET" "$*"; }
+success() { printf '%s[ok]%s    %s\n' "$C_GREEN" "$C_RESET" "$*"; }
+warn()    { printf '%s[warn]%s  %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
+die()     { printf '%s[err]%s   %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
+
+# --- Contexto de plataforma --------------------------------------------------
+OS="$(uname -s 2>/dev/null || echo unknown)"
+case "$OS" in
+  MINGW*|MSYS*|CYGWIN*) PLATFORM="windows" ;;
+  Darwin*)              PLATFORM="mac" ;;
+  Linux*)               PLATFORM="linux" ;;
+  *)                    PLATFORM="linux" ;;
+esac
+
+ARCH="$(uname -m 2>/dev/null || echo x86_64)"
+case "$ARCH" in
+  x86_64|amd64) ARCH_NORM="x64" ;;
+  arm64|aarch64) ARCH_NORM="arm64" ;;
+  *) ARCH_NORM="x64" ;;
+esac
+
+HORUS_HOME="${HORUS_HOME:-$HOME/.horus}"
+TOOLS_DIR="$HORUS_HOME/tools"
+mkdir -p "$TOOLS_DIR"
+
+# --- Localizar o clonar el repo ----------------------------------------------
+REPO_URL_DEFAULT="https://github.com/x-aolivares/horus-devtool.git"
+REPO_URL="${HORUS_REPO_URL:-$REPO_URL_DEFAULT}"
+# Default: clonar en el directorio actual (donde el usuario ejecutó el comando).
+INSTALL_DIR="${HORUS_INSTALL_DIR:-$PWD/horus-devtool}"
+
+resolve_repo() {
+  RUNNING_FROM_REPO=0
+  # 1) Si el script vive dentro del repo, úsalo.
+  local src="${BASH_SOURCE[0]:-}"
+  if [ -n "$src" ] && [ -f "$src" ]; then
+    local script_dir
+    script_dir="$(cd "$(dirname "$src")" && pwd)"
+    if [ -f "$script_dir/pyproject.toml" ]; then
+      REPO_DIR="$script_dir"
+      RUNNING_FROM_REPO=1
+      return
+    fi
+  fi
+  # 2) Si el cwd es el repo.
+  if [ -f "./pyproject.toml" ] && grep -q 'horus-devtool' ./pyproject.toml 2>/dev/null; then
+    REPO_DIR="$(pwd)"
+    RUNNING_FROM_REPO=1
+    return
+  fi
+  # 3) Modo curl|bash (fuera del repo): clonar/actualizar.
+  if [ -d "$INSTALL_DIR/.git" ]; then
+    info "Repo existente en $INSTALL_DIR — actualizando..."
+    git -C "$INSTALL_DIR" pull --ff-only || warn "No se pudo actualizar (continuando con la copia local)"
+  else
+    info "Clonando horus-devtool en $INSTALL_DIR ..."
+    command -v git >/dev/null 2>&1 || die "git no está instalado. Instalá Git (incluye Git Bash en Windows) y volvé a intentar."
+    git clone "$REPO_URL" "$INSTALL_DIR"
+  fi
+  REPO_DIR="$INSTALL_DIR"
+  RUNNING_FROM_REPO=0
+}
+
+# --- Leer versiones (KEY=VALUE) desde env.base -------------------------------
+read_env_key() {
+  local key="$1" file="$2"
+  [ -f "$file" ] || return 1
+  # toma la última definición no comentada
+  local line
+  line="$(grep -E "^[[:space:]]*${key}=" "$file" | tail -n 1 || true)"
+  [ -n "$line" ] || return 1
+  printf '%s' "${line#*=}" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+load_versions() {
+  local base=""
+  if [ -f "$REPO_DIR/backend/config/env.base" ]; then
+    base="$REPO_DIR/backend/config/env.base"
+  elif [ -f "$REPO_DIR/backend/config/env.base.example" ]; then
+    base="$REPO_DIR/backend/config/env.base.example"
+  fi
+
+  PYTHON_VERSION="${HORUS_PYTHON_VERSION:-}"
+  NODE_VERSION="${HORUS_NODE_VERSION:-}"
+  NPM_VERSION="${HORUS_NPM_VERSION:-}"
+  ANGULAR_CLI_VERSION="${HORUS_ANGULAR_CLI_VERSION:-}"
+
+  if [ -n "$base" ]; then
+    [ -n "$PYTHON_VERSION" ]     || PYTHON_VERSION="$(read_env_key PYTHON_VERSION "$base" || true)"
+    [ -n "$NODE_VERSION" ]       || NODE_VERSION="$(read_env_key NODE_VERSION "$base" || true)"
+    [ -n "$NPM_VERSION" ]        || NPM_VERSION="$(read_env_key NPM_VERSION "$base" || true)"
+    [ -n "$ANGULAR_CLI_VERSION" ]|| ANGULAR_CLI_VERSION="$(read_env_key ANGULAR_CLI_VERSION "$base" || true)"
+  fi
+
+  PYTHON_VERSION="${PYTHON_VERSION:-3.14.3}"
+  NODE_VERSION="${NODE_VERSION:-24.15.0}"
+  NPM_VERSION="${NPM_VERSION:-11.12.1}"
+  ANGULAR_CLI_VERSION="${ANGULAR_CLI_VERSION:-22.1.6}"
+  KAFKA_VERSION="${KAFKA_VERSION:-4.3.1}"
+  KAFKA_SCALA_VERSION="${KAFKA_SCALA_VERSION:-2.13}"
+  KAFDROP_VERSION="${KAFDROP_VERSION:-4.2.0}"
+
+  PYTHON_MM="${PYTHON_VERSION%.*}"       # 3.14
+  PYTHON_MM_NODOT="${PYTHON_MM//./}"      # 314
+}
+
+# --- Utilidades --------------------------------------------------------------
+version_gte() {
+  # $1 >= $2 (semver simple major.minor.patch)
+  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+}
+
+prepend_path() {
+  local dir="$1"
+  case ":$PATH:" in
+    *":$dir:"*) ;;
+    *) export PATH="$dir:$PATH" ;;
+  esac
+}
+
+win_to_posix() {
+  local p="${1//\\//}"
+  if [[ "$p" =~ ^[A-Za-z]:/ ]]; then
+    local drive="${p:0:1}"
+    p="/${drive,,}${p:2}"
+  fi
+  printf '%s' "$p"
+}
+
+persist_path() {
+  local dir_posix="$1" label="$2"
+  local bashrc="$HOME/.bashrc"
+  local marker="# horus: ${label}"
+  if [ -f "$bashrc" ] && grep -qF "$dir_posix" "$bashrc"; then
+    return 0
+  fi
+  {
+    echo ""
+    echo "$marker"
+    echo "export PATH=\"$dir_posix:\$PATH\""
+  } >> "$bashrc"
+  success "PATH actualizado en ~/.bashrc ($label)"
+}
+
+download() {
+  local url="$1" out="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 --retry-delay 1 -o "$out" "$url"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -O "$out" "$url"
+  else
+    die "Necesito curl o wget para descargar $url"
+  fi
+}
+
+# --- Python ------------------------------------------------------------------
+PYTHON_CMD=""
+
+python_matches() {
+  local cmd="$1"
+  command -v "$cmd" >/dev/null 2>&1 || return 1
+  local ver
+  ver="$("$cmd" -c 'import sys; print("%d.%d.%d"%sys.version_info[:3])' 2>/dev/null || true)"
+  [ -n "$ver" ] || return 1
+  # Acepta misma minor (3.14.x) o superior a la pedida.
+  local mm="${ver%.*}"
+  [ "$mm" = "$PYTHON_MM" ] && return 0
+  version_gte "$ver" "$PYTHON_VERSION"
+}
+
+locate_python() {
+  local candidates=()
+  if [ "$PLATFORM" = "windows" ]; then
+    local local_py="$TOOLS_DIR/python/python.exe"
+    [ -x "$local_py" ] && candidates+=("$local_py")
+    # py launcher
+    if command -v py >/dev/null 2>&1; then
+      local py_path
+      py_path="$(py -${PYTHON_MM} -c 'import sys; print(sys.executable)' 2>/dev/null || true)"
+      [ -n "$py_path" ] && candidates+=("$py_path")
+    fi
+  else
+    local local_py="$TOOLS_DIR/python/bin/python${PYTHON_MM}"
+    [ -x "$local_py" ] && candidates+=("$local_py")
+    local_py="$TOOLS_DIR/python/bin/python3"
+    [ -x "$local_py" ] && candidates+=("$local_py")
+  fi
+  candidates+=(python3 python)
+
+  for c in "${candidates[@]}"; do
+    if python_matches "$c"; then
+      PYTHON_CMD="$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+install_python_windows() {
+  local ver="$PYTHON_VERSION"
+  local arch_tag="amd64"
+  [ "$ARCH_NORM" = "arm64" ] && arch_tag="arm64"
+  local installer="python-${ver}-${arch_tag}.exe"
+  local url="https://www.python.org/ftp/python/${ver}/${installer}"
+  local tmp="$TOOLS_DIR/$installer"
+  local target_win
+  target_win="$(cygpath -w "$TOOLS_DIR/python" 2>/dev/null || echo "$TOOLS_DIR\\python" | sed 's#/#\\#g')"
+
+  info "Descargando Python ${ver} (${arch_tag}) desde python.org ..."
+  rm -f "$tmp" 2>/dev/null || true
+  download "$url" "$tmp"
+
+  info "Instalando Python ${ver} (instalación de usuario, sin privilegios de admin) ..."
+  # Instalador oficial: silencioso, solo para el usuario, agrega pip, sin test suite.
+  # PrependPath=0 porque nosotros gestionamos el PATH de forma explícita.
+  # OJO: en Git Bash (MSYS) los args con '/' se convierten a rutas (ej. /quiet -> C:/Program Files/Git/quiet).
+  # Usamos '//' para desactivar la conversión.
+  local rc=0
+  MSYS_NO_PATHCONV=1 "$tmp" //quiet InstallAllUsers=0 PrependPath=0 Include_pip=1 Include_test=0 \
+         SimpleInstall=1 TargetDir="$target_win" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    warn "Instalador silencioso falló (rc=$rc); reintentando en modo interactivo..."
+    MSYS_NO_PATHCONV=1 "$tmp" InstallAllUsers=0 PrependPath=0 Include_pip=1 Include_test=0 \
+         SimpleInstall=1 TargetDir="$target_win"
+  fi
+  rm -f "$tmp"
+
+  if [ -x "$TOOLS_DIR/python/python.exe" ]; then
+    PYTHON_CMD="$TOOLS_DIR/python/python.exe"
+    return 0
+  fi
+  # fallback: el launcher puede haberlo registrado
+  if command -v py >/dev/null 2>&1; then
+    local py_path
+    py_path="$(py -${PYTHON_MM} -c 'import sys; print(sys.executable)' 2>/dev/null || true)"
+    if [ -n "$py_path" ] && python_matches "$py_path"; then
+      PYTHON_CMD="$py_path"
+      return 0
+    fi
+  fi
+  die "Python ${ver} no quedó disponible tras la instalación."
+}
+
+install_python_unix() {
+  local ver="$PYTHON_VERSION"
+  local tgz="Python-${ver}.tgz"
+  local url="https://www.python.org/ftp/python/${ver}/${tgz}"
+  local src="$TOOLS_DIR/src"
+  local prefix="$TOOLS_DIR/python"
+  mkdir -p "$src"
+
+  info "Descargando Python ${ver} (source) desde python.org ..."
+  download "$url" "$src/$tgz"
+
+  info "Compilando Python ${ver} (esto puede tardar unos minutos) ..."
+  rm -rf "$src/Python-${ver}"
+  tar -xzf "$src/$tgz" -C "$src"
+  (cd "$src/Python-${ver}" && ./configure --prefix="$prefix" --enable-optimizations >/dev/null && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" >/dev/null && make install >/dev/null) \
+    || die "Falló la compilación de Python ${ver}. En Linux/Mac instalá las dependencias de build (build-essential, libssl-dev, zlib1g-dev, libffi-dev, etc.) o instalá Python ${ver} con tu gestor de paquetes."
+
+  PYTHON_CMD="$prefix/bin/python${PYTHON_MM}"
+  [ -x "$PYTHON_CMD" ] || PYTHON_CMD="$prefix/bin/python3"
+}
+
+ensure_python() {
+  info "Verificando Python (requiere ${PYTHON_MM}.x) ..."
+  if locate_python; then
+    local ver
+    ver="$("$PYTHON_CMD" -c 'import sys; print("%d.%d.%d"%sys.version_info[:3])' 2>/dev/null || true)"
+    success "Python ${ver} encontrado: $PYTHON_CMD"
+  else
+    warn "Python ${PYTHON_MM}.x no está instalado. Se instalará ${PYTHON_VERSION}."
+    if [ "$PLATFORM" = "windows" ]; then
+      install_python_windows
+    else
+      install_python_unix
+    fi
+    local ver
+    ver="$("$PYTHON_CMD" -c 'import sys; print("%d.%d.%d"%sys.version_info[:3])' 2>/dev/null || true)"
+    success "Python ${ver} instalado: $PYTHON_CMD"
+  fi
+
+  # Asegurar pip
+  if ! "$PYTHON_CMD" -m pip --version >/dev/null 2>&1; then
+    info "Instalando pip..."
+    "$PYTHON_CMD" -m ensurepip --upgrade >/dev/null 2>&1 || true
+  fi
+  "$PYTHON_CMD" -m pip --version >/dev/null 2>&1 || die "pip no está disponible en $PYTHON_CMD"
+
+  # PATH para esta sesión + persistencia
+  if [ "$PLATFORM" = "windows" ]; then
+    local py_dir py_scripts
+    py_dir="$(cd "$(dirname "$PYTHON_CMD")" && pwd)"
+    py_scripts="$py_dir/Scripts"
+    prepend_path "$py_scripts"
+    prepend_path "$py_dir"
+    persist_path "$(win_to_posix "$py_dir")" "Python"
+    persist_path "$(win_to_posix "$py_scripts")" "Python Scripts"
+  else
+    local py_dir
+    py_dir="$(cd "$(dirname "$PYTHON_CMD")" && pwd)"
+    prepend_path "$py_dir"
+    persist_path "$py_dir" "Python"
+  fi
+}
+
+# --- Node / npm --------------------------------------------------------------
+NODE_CMD=""
+
+node_matches() {
+  command -v node >/dev/null 2>&1 || return 1
+  local ver
+  ver="$(node -v 2>/dev/null | tr -d 'v\r')" || true
+  [ -n "$ver" ] || return 1
+  # misma major o >= la pedida
+  local want_major="${NODE_VERSION%%.*}"
+  local have_major="${ver%%.*}"
+  [ "$have_major" = "$want_major" ] && return 0
+  version_gte "$ver" "$NODE_VERSION"
+}
+
+locate_node() {
+  # preferir el gestionado por horus
+  local managed="$TOOLS_DIR/node"
+  if [ "$PLATFORM" = "windows" ]; then
+    if [ -x "$managed/node.exe" ]; then
+      prepend_path "$managed"
+      export PATH="$managed:$PATH"
+    fi
+  else
+    if [ -x "$managed/bin/node" ]; then
+      prepend_path "$managed/bin"
+    fi
+  fi
+  if node_matches; then
+    NODE_CMD="$(command -v node)"
+    return 0
+  fi
+  return 1
+}
+
+install_node_windows() {
+  local ver="$NODE_VERSION"
+  local arch_tag="$ARCH_NORM" # x64 / arm64
+  local name="node-v${ver}-win-${arch_tag}"
+  local url="https://nodejs.org/dist/v${ver}/${name}.zip"
+  local tmp="$TOOLS_DIR/${name}.zip"
+  local dest="$TOOLS_DIR/node"
+
+  info "Descargando Node.js ${ver} (${arch_tag}) desde nodejs.org ..."
+  rm -f "$tmp" 2>/dev/null || true
+  download "$url" "$tmp"
+
+  info "Instalando Node.js ${ver} en $dest ..."
+  rm -rf "$TOOLS_DIR/${name}" "$dest"
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -qo "$tmp" -d "$TOOLS_DIR"
+  elif command -v powershell.exe >/dev/null 2>&1; then
+    powershell.exe -NoProfile -Command "Expand-Archive -Force -Path '$(cygpath -w "$tmp" 2>/dev/null || echo "$tmp")' -DestinationPath '$(cygpath -w "$TOOLS_DIR" 2>/dev/null || echo "$TOOLS_DIR")'"
+  else
+    die "Necesito 'unzip' o PowerShell para extraer Node.js"
+  fi
+  mv "$TOOLS_DIR/${name}" "$dest"
+  rm -f "$tmp"
+
+  prepend_path "$dest"
+  persist_path "$(win_to_posix "$dest")" "Node.js"
+}
+
+install_node_unix() {
+  local ver="$NODE_VERSION"
+  local os_tag="linux"
+  [ "$PLATFORM" = "mac" ] && os_tag="darwin"
+  local arch_tag="$ARCH_NORM"
+  local name="node-v${ver}-${os_tag}-${arch_tag}"
+  local url="https://nodejs.org/dist/v${ver}/${name}.tar.xz"
+  local tmp="$TOOLS_DIR/${name}.tar.xz"
+  local dest="$TOOLS_DIR/node"
+
+  info "Descargando Node.js ${ver} (${os_tag}-${arch_tag}) desde nodejs.org ..."
+  download "$url" "$tmp"
+
+  info "Instalando Node.js ${ver} en $dest ..."
+  rm -rf "$TOOLS_DIR/${name}" "$dest"
+  mkdir -p "$TOOLS_DIR"
+  tar -xJf "$tmp" -C "$TOOLS_DIR"
+  mv "$TOOLS_DIR/${name}" "$dest"
+  rm -f "$tmp"
+
+  prepend_path "$dest/bin"
+  persist_path "$dest/bin" "Node.js"
+}
+
+ensure_node() {
+  info "Verificando Node.js (requiere ${NODE_VERSION%%.*}.x, objetivo ${NODE_VERSION}) ..."
+  if locate_node; then
+    local ver
+    ver="$(node -v 2>/dev/null | tr -d 'v\r')"
+    success "Node.js ${ver} encontrado: $NODE_CMD"
+  else
+    warn "Node.js no está instalado o no cumple la versión. Se instalará ${NODE_VERSION}."
+    if [ "$PLATFORM" = "windows" ]; then
+      install_node_windows
+    else
+      install_node_unix
+    fi
+    hash -r 2>/dev/null || true
+    locate_node || die "Node.js ${NODE_VERSION} no quedó disponible tras la instalación."
+    success "Node.js $(node -v 2>/dev/null | tr -d 'v\r') instalado: $NODE_CMD"
+  fi
+
+  # npm: viene con Node, pero aseguramos la versión requerida.
+  ensure_npm
+}
+
+ensure_npm() {
+  if ! command -v npm >/dev/null 2>&1; then
+    die "npm no está disponible aunque Node sí. Reinstalá Node ${NODE_VERSION}."
+  fi
+  local current
+  current="$(npm -v 2>/dev/null | tr -d '\r')"
+  if [ "$current" = "$NPM_VERSION" ]; then
+    success "npm ${current} (ok)"
+    return 0
+  fi
+  info "Ajustando npm a ${NPM_VERSION} (actual: ${current}) ..."
+  if npm install -g "npm@${NPM_VERSION}" >/dev/null 2>&1; then
+    hash -r 2>/dev/null || true
+    success "npm $(npm -v 2>/dev/null | tr -d '\r') listo"
+  else
+    warn "No se pudo fijar npm@${NPM_VERSION} (se usará ${current})."
+  fi
+}
+
+# --- Angular CLI -------------------------------------------------------------
+ensure_angular_cli() {
+  info "Verificando Angular CLI (${ANGULAR_CLI_VERSION}) ..."
+  local need_install=1
+  if command -v ng >/dev/null 2>&1; then
+    local ng_ver
+    ng_ver="$(ng version 2>/dev/null | grep -oE 'Angular CLI: *[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+    if [ "$ng_ver" = "$ANGULAR_CLI_VERSION" ]; then
+      success "Angular CLI ${ng_ver} (ok)"
+      need_install=0
+    elif [ -n "$ng_ver" ]; then
+      info "Angular CLI ${ng_ver} difiere del objetivo ${ANGULAR_CLI_VERSION}; se ajustará."
+    fi
+  fi
+  if [ "$need_install" -eq 1 ]; then
+    info "Instalando Angular CLI @${ANGULAR_CLI_VERSION} ..."
+    npm install -g "@angular/cli@${ANGULAR_CLI_VERSION}" >/dev/null
+    hash -r 2>/dev/null || true
+    if command -v ng >/dev/null 2>&1; then
+      success "Angular CLI $(ng version 2>/dev/null | grep -oE 'Angular CLI: *[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || echo "$ANGULAR_CLI_VERSION") instalado"
+    else
+      warn "Angular CLI instalado pero 'ng' no quedó en PATH; usá 'npx ng' dentro de frontend/."
+    fi
+  fi
+}
+
+# --- AWS CLI / Session Manager Plugin ---------------------------------------
+# IMPORTANTE: todo a nivel de usuario, SIN permisos de administrador.
+
+aws_cli_works() {
+  command -v aws >/dev/null 2>&1 || return 1
+  aws --version >/dev/null 2>&1
+}
+
+ensure_awscli() {
+  info "Verificando AWS CLI ..."
+  if aws_cli_works; then
+    success "AWS CLI encontrado: $(aws --version 2>&1 | head -n 1)"
+    return 0
+  fi
+
+  # Instalación user-level: usamos el paquete Python 'awscli' (v1) en el Python
+  # gestionado. Sin MSI, sin sudo, sin admin. El entrypoint 'aws' queda en el
+  # Scripts/bin del Python y ya lo agregamos al PATH.
+  info "Instalando AWS CLI (Python, nivel usuario) en el Python gestionado ..."
+  if "$PYTHON_CMD" -m pip install --upgrade "awscli>=1.45.0" >/dev/null 2>&1; then
+    hash -r 2>/dev/null || true
+    if aws_cli_works; then
+      success "AWS CLI listo (Python): $(aws --version 2>&1 | head -n 1)"
+      mkdir -p "$HORUS_HOME/state" && echo "pip-user" > "$HORUS_HOME/state/installed_awscli_v2"
+      return 0
+    fi
+  fi
+
+  warn "No se pudo instalar AWS CLI por pip ahora; quedará disponible tras 'instalar dependencias' (awscli está en requirements)."
+}
+
+session_manager_plugin_works() {
+  command -v session-manager-plugin >/dev/null 2>&1
+}
+
+ensure_session_manager_plugin() {
+  info "Verificando AWS Session Manager Plugin ..."
+  if session_manager_plugin_works; then
+    success "session-manager-plugin encontrado: $(command -v session-manager-plugin)"
+    return 0
+  fi
+
+  # Instalación user-level: descargar el paquete zip y extraer en $TOOLS_DIR.
+  # Sin instalador, sin sudo, sin admin.
+  local dest="$TOOLS_DIR/session-manager-plugin"
+  mkdir -p "$dest"
+
+  if [ "$PLATFORM" = "windows" ]; then
+    local url="https://s3.amazonaws.com/session-manager-downloads/plugin/latest/windows/SessionManagerPlugin.zip"
+    local tmp="$TOOLS_DIR/SessionManagerPlugin.zip"
+    info "Descargando Session Manager Plugin (zip, usuario) desde AWS ..."
+    rm -f "$tmp" 2>/dev/null || true
+    download "$url" "$tmp"
+    info "Extrayendo Session Manager Plugin en $dest ..."
+    rm -rf "$dest"
+    mkdir -p "$dest"
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -qo "$tmp" -d "$dest"
+    elif command -v powershell.exe >/dev/null 2>&1; then
+      powershell.exe -NoProfile -Command "Expand-Archive -Force -Path '$(cygpath -w "$tmp" 2>/dev/null || echo "$tmp")' -DestinationPath '$(cygpath -w "$dest" 2>/dev/null || echo "$dest")'"
+    else
+      rm -f "$tmp"
+      warn "Necesito 'unzip' o PowerShell para extraer Session Manager Plugin."
+      return 0
+    fi
+    rm -f "$tmp"
+    # El zip trae bin/session-manager-plugin.exe
+    local p
+    for p in "$dest/bin" "$dest" "$dest/SessionManagerPlugin/bin"; do
+      if [ -x "$p/session-manager-plugin.exe" ] || [ -f "$p/session-manager-plugin.exe" ]; then
+        prepend_path "$p"
+        persist_path "$(win_to_posix "$p")" "Session Manager Plugin"
+        break
+      fi
+    done
+  elif [ "$PLATFORM" = "mac" ]; then
+    local arch_tag="mac_arm64"
+    [ "$ARCH_NORM" = "x64" ] && arch_tag="mac"
+    local url="https://s3.amazonaws.com/session-manager-downloads/plugin/latest/${arch_tag}/sessionmanager-bundle.zip"
+    local tmp="$TOOLS_DIR/sessionmanager-bundle.zip"
+    info "Descargando Session Manager Plugin (zip, usuario) desde AWS ..."
+    rm -f "$tmp" 2>/dev/null || true
+    download "$url" "$tmp"
+    rm -rf "$dest" "$TOOLS_DIR/sessionmanager-bundle"
+    unzip -qo "$tmp" -d "$TOOLS_DIR" >/dev/null
+    rm -f "$tmp"
+    if [ -d "$TOOLS_DIR/sessionmanager-bundle" ]; then
+      # bundle trae bin/session-manager-plugin
+      mkdir -p "$dest/bin"
+      cp -f "$TOOLS_DIR/sessionmanager-bundle/bin/"* "$dest/bin/" 2>/dev/null || true
+      rm -rf "$TOOLS_DIR/sessionmanager-bundle"
+    fi
+    prepend_path "$dest/bin"
+    persist_path "$dest/bin" "Session Manager Plugin"
+  else
+    local arch_tag="64bit"
+    [ "$ARCH_NORM" = "arm64" ] && arch_tag="arm64"
+    local url="https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_${arch_tag}/session-manager-plugin"
+    # También hay bundle zip; preferimos binario directo si existe, sino bundle.
+    local bin_url="https://s3.amazonaws.com/session-manager-downloads/plugin/latest/linux_${arch_tag}/session-manager-plugin"
+    mkdir -p "$dest/bin"
+    info "Descargando Session Manager Plugin (binario, usuario) desde AWS ..."
+    if download "$bin_url" "$dest/bin/session-manager-plugin" 2>/dev/null; then
+      chmod +x "$dest/bin/session-manager-plugin"
+    else
+      local url2="https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_${arch_tag}/sessionmanager-bundle.zip"
+      local tmp="$TOOLS_DIR/sessionmanager-bundle.zip"
+      download "$url2" "$tmp"
+      rm -rf "$TOOLS_DIR/sessionmanager-bundle"
+      unzip -qo "$tmp" -d "$TOOLS_DIR" >/dev/null
+      rm -f "$tmp"
+      cp -f "$TOOLS_DIR/sessionmanager-bundle/bin/"* "$dest/bin/" 2>/dev/null || true
+      rm -rf "$TOOLS_DIR/sessionmanager-bundle"
+      chmod +x "$dest/bin/"* 2>/dev/null || true
+    fi
+    prepend_path "$dest/bin"
+    persist_path "$dest/bin" "Session Manager Plugin"
+  fi
+
+  hash -r 2>/dev/null || true
+  if session_manager_plugin_works; then
+    success "session-manager-plugin listo: $(command -v session-manager-plugin)"
+    mkdir -p "$HORUS_HOME/state" && echo "user-local" > "$HORUS_HOME/state/installed_session_manager_plugin"
+  else
+    warn "session-manager-plugin no quedó en PATH. Si usás túneles SSM, revisá $dest."
+  fi
+}
+
+# --- Kafka (server + UI) -----------------------------------------------------
+# Misma lógica que horus_library.adapters.kafka.setup, pero en bash para que
+# la instalación no dependa de comandos internos de la app.
+
+kafka_configured_path() {
+  # Install location for Kafka binaries/tools. Defaults to the standardized
+  # horus tools dir (~/.horus/tools/kafka), same as Python/Node.
+  # KAFKA_PATH can override the install location (env or config).
+  local base=""
+  if [ -f "$REPO_DIR/backend/config/env.base" ]; then
+    base="$REPO_DIR/backend/config/env.base"
+  elif [ -f "$REPO_DIR/backend/config/env.base.example" ]; then
+    base="$REPO_DIR/backend/config/env.base.example"
+  fi
+  local p="${KAFKA_PATH:-}"
+  [ -z "$p" ] && [ -n "$base" ] && p="$(read_env_key KAFKA_PATH "$base" || true)"
+  if [ -n "$p" ]; then
+    # Soporta rutas estilo Git Bash (/c/...) en Windows.
+    if [ "$PLATFORM" = "windows" ]; then
+      case "$p" in
+        /[a-zA-Z]/*) p="$(echo "$p" | sed -E 's#^/([a-zA-Z])/#\U\1:/#')" ;;
+      esac
+    fi
+    printf '%s' "$p"
+  else
+    printf '%s' "$TOOLS_DIR/kafka"
+  fi
+}
+
+kafka_project_config_dir() {
+  printf '%s' "$REPO_DIR/devkit/kafka/config"
+}
+
+ensure_kafka() {
+  info "Verificando Kafka (server + UI) ..."
+  local kafka_base kafka_core kafka_ui project_config
+  kafka_base="$(kafka_configured_path)"
+  kafka_core="$kafka_base/kafka-core"
+  kafka_ui="$kafka_base/kafka-ui"
+  project_config="$(kafka_project_config_dir)"
+
+  local kafka_version="${KAFKA_VERSION:-4.3.1}"
+  local scala_version="${KAFKA_SCALA_VERSION:-2.13}"
+  local kafdrop_version="${KAFDROP_VERSION:-4.2.0}"
+  local kafka_url="https://downloads.apache.org/kafka/${kafka_version}/kafka_${scala_version}-${kafka_version}.tgz"
+  local kafdrop_url="https://github.com/obsidiandynamics/kafdrop/releases/download/${kafdrop_version}/kafdrop-${kafdrop_version}.jar"
+
+  mkdir -p "$kafka_base"
+
+  # Configs del proyecto (source of truth) — se quedan en el repo/devkit.
+  mkdir -p "$project_config/server" "$project_config/ui"
+  if [ ! -f "$project_config/server/server.properties" ]; then
+    cat > "$project_config/server/server.properties" <<'EOF'
+# Kafka Server (KRaft Mode)
+# See: https://kafka.apache.org/documentation/#configuration
+EOF
+    success "  Creado devkit/kafka/config/server/server.properties"
+  fi
+  if [ ! -f "$project_config/ui/config.yml" ]; then
+    cat > "$project_config/ui/config.yml" <<'EOF'
+# Kafdrop UI — works out of the box
+# See: https://github.com/obsidiandynamics/kafdrop#configuration
+EOF
+    success "  Creado devkit/kafka/config/ui/config.yml"
+  fi
+
+  # Kafka server
+  if [ -f "$kafka_core/bin/kafka-server-start.sh" ]; then
+    success "  Kafka server OK (${kafka_version})"
+  else
+    info "  Kafka server no encontrado — instalando ${kafka_version}..."
+    local tgz="$kafka_base/kafka_${scala_version}-${kafka_version}.tgz"
+    local extracted="$kafka_base/kafka_${scala_version}-${kafka_version}"
+    rm -f "$tgz"
+    download "$kafka_url" "$tgz"
+    info "  Extrayendo Kafka..."
+    rm -rf "$extracted"
+    # Usar rutas relativas dentro del dir: en Windows/MSYS, un path con "C:/"
+    # hace que GNU tar lo interprete como host remoto (sintaxis host:path).
+    (cd "$kafka_base" && tar -xzf "kafka_${scala_version}-${kafka_version}.tgz")
+    if [ -d "$extracted" ]; then
+      rm -rf "$kafka_core"
+      mv "$extracted" "$kafka_core"
+    fi
+    rm -f "$tgz"
+
+    # kraft config esperado por el servicio
+    mkdir -p "$kafka_core/config/kraft"
+    if [ -f "$kafka_core/config/server.properties" ] && [ ! -f "$kafka_core/config/kraft/server.properties" ]; then
+      cp "$kafka_core/config/server.properties" "$kafka_core/config/kraft/server.properties"
+    fi
+    success "  Kafka server instalado"
+  fi
+
+  # Kafdrop UI
+  mkdir -p "$kafka_ui"
+  if [ -f "$kafka_ui/main.jar" ]; then
+    success "  Kafdrop UI OK (${kafdrop_version})"
+  else
+    info "  Kafdrop UI no encontrado — instalando ${kafdrop_version}..."
+    rm -f "$kafka_ui/main.jar"
+    download "$kafdrop_url" "$kafka_ui/main.jar"
+    success "  Kafdrop UI instalado"
+  fi
+}
+
+# --- Dependencias del proyecto -----------------------------------------------
+install_backend_deps() {
+  info "[backend] Instalando paquete (editable) con $PYTHON_CMD ..."
+  # sys.executable/pip del python que acabamos de garantizar.
+  "$PYTHON_CMD" -m pip install --upgrade pip >/dev/null 2>&1 || warn "No se pudo actualizar pip (continuando)."
+  "$PYTHON_CMD" -m pip install -e "$REPO_DIR"
+  success "[backend] Dependencias Python instaladas."
+}
+
+install_frontend_deps() {
+  local frontend="$REPO_DIR/frontend"
+  if [ ! -f "$frontend/package.json" ]; then
+    warn "[frontend] No se encontró frontend/package.json — se omite."
+    return 0
+  fi
+  info "[frontend] Instalando dependencias (npm install) ..."
+  (cd "$frontend" && npm install)
+  success "[frontend] Dependencias instaladas."
+}
+
+ensure_horus_on_path() {
+  # El entry point `horus` queda en el Scripts/bin del Python usado.
+  local scripts_dir
+  if [ "$PLATFORM" = "windows" ]; then
+    scripts_dir="$("$PYTHON_CMD" -c "import sys, pathlib; print(pathlib.Path(sys.executable).parent / 'Scripts')")"
+  else
+    scripts_dir="$("$PYTHON_CMD" -c "import sys, pathlib; p=pathlib.Path(sys.executable).parent; print(p if p.name!='bin' else p)")"
+  fi
+  local scripts_posix
+  scripts_posix="$(win_to_posix "$scripts_dir")"
+  prepend_path "$scripts_posix"
+  prepend_path "$scripts_dir"
+  persist_path "$scripts_posix" "Python Scripts (horus)"
+
+  # Shim ~/.local/bin por conveniencia en Unix
+  if [ "$PLATFORM" != "windows" ]; then
+    mkdir -p "$HOME/.local/bin"
+    prepend_path "$HOME/.local/bin"
+  fi
+}
+
+verify() {
+  info "Verificando instalación ..."
+  local ok=1
+  if command -v horus >/dev/null 2>&1; then
+    success "horus: $(command -v horus)"
+  else
+    warn "horus no está en PATH todavía en esta sesión."
+    ok=0
+  fi
+  if command -v node >/dev/null 2>&1; then
+    success "node: $(node -v 2>/dev/null | tr -d '\r')"
+  else
+    warn "node no está en PATH"; ok=0
+  fi
+  if command -v npm >/dev/null 2>&1; then
+    success "npm: $(npm -v 2>/dev/null | tr -d '\r')"
+  else
+    warn "npm no está en PATH"; ok=0
+  fi
+  return $ok
+}
+
+# --- Main --------------------------------------------------------------------
+main() {
+  printf '\n%s=== horus-devtool bootstrap (%s/%s) ===%s\n\n' "$C_CYAN" "$PLATFORM" "$ARCH_NORM" "$C_RESET"
+
+  resolve_repo
+  info "Repo: $REPO_DIR"
+  cd "$REPO_DIR"
+
+  load_versions
+  info "Versiones objetivo: Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION}"
+  echo
+
+  # 1) Runtimes (serializado)
+  ensure_python
+  echo
+  ensure_node
+  echo
+  ensure_angular_cli
+  echo
+
+  # 2) Herramientas externas (AWS, user-level)
+  ensure_awscli
+  echo
+  ensure_session_manager_plugin
+  echo
+
+  # 3) Bootstrap del paquete (necesario para que exista el comando `horus`)
+  install_backend_deps
+  echo
+  ensure_horus_on_path
+  echo
+
+  # 4) Kafka (server + UI) — instalación en install.sh (fuente de verdad)
+  ensure_kafka
+  echo
+
+  # 5) Config/shell (solo validación/creación de env files; sin instalaciones)
+  info "Configuración (horus setup: env files / shell integration) ..."
+  if command -v horus >/dev/null 2>&1; then
+    horus setup || warn "horus setup terminó con advertencias (revisá la salida arriba)."
+  else
+    "$PYTHON_CMD" -c "from horus_cli.cli import app; app(['setup'], standalone_mode=False)" \
+      || warn "horus setup terminó con advertencias (revisá la salida arriba)."
+  fi
+
+  echo
+  verify || true
+
+  echo
+  success "Instalación completa. Todo listo."
+  echo
+
+  # Cargar PATH automáticamente: si la terminal es interactiva (stdin+stdout
+  # son TTY), reemplazamos este proceso por una shell nueva que hereda el PATH
+  # que ya exportamos en esta sesión (y ~/.bashrc ya quedó persistido para las
+  # próximas). Funciona con `bash install.sh` y con `bash <(curl ...)`.
+  # NO aplica a `curl ... | bash` (stdin es pipe).
+  if [ -t 0 ] && [ -t 1 ] && [ -z "${HORUS_NO_RELOAD:-}" ]; then
+    info "Abriendo una nueva shell con el PATH actualizado..."
+    exec "${SHELL:-bash}" -i
+  fi
+
+  echo "Siguientes pasos:"
+  echo "  source ~/.bashrc          # cargar PATH en esta terminal"
+  echo "  horus                     # usar la herramienta"
+  echo
+  echo "Tip: para compartir este instalador:"
+  echo "  bash <(curl -fsSL ${REPO_URL%.git}/raw/master/install.sh)"
+}
+
+main "$@"
