@@ -1,0 +1,57 @@
+__pycache__/
+*.pyc
+.env
+.env.local
+.env.dev
+.env.qa
+.env.example
+.env.*
+!backend/config/.env.local.example
+config/env.*
+!config/env.*.example
+backend/config/env.*
+!backend/config/env.*.example
+# Renombres locales de un env durante la migración (env.dev -> deprecated.env.dev):
+# son de la máquina, no del repo.
+backend/config/deprecated.env.*
+*.egg-info/
+dist/
+build/
+backend/build/
+.idea/
+scripts/mysql-*.zip
+scripts/mysql-*/
+
+# Caches de herramientas locales: se regeneran solas y no son del repo.
+# `.angular/` es el cache del compilador de Angular (con su lock file), y
+# `.atl/` es el registro de skills de "gentle-ai", que además trae rutas del
+# home de la máquina donde se generó.
+.angular/
+.atl/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Kafka binaries (download separately)
+devkit/kafka/kafka-core/
+devkit/kafka/kafka-ui/
+devkit/kafka/temp-logs/
+
+# Kafka logs
+*.log
+*.log.*
+purge.txt
+
+# DB backups
+backups/
+
+# Session store (local SQLite, review ledgers)
+data/
+backend/data/
+
+# uv lockfile (no se usa uv en este repo)
+uv.lock
+node_modules
+frontend/node_modules
