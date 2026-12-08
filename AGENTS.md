@@ -1,8 +1,91 @@
 # horus-devtool — Agent Instructions
 
+## Nombrado de iniciativas
+
+Todo trabajo se agrupa en una **iniciativa**: un cambio pequeño y entregable, con un
+nombre que el equipo reconoce (ej. "Horus sin Kafka local"). Este repo no tiene
+tracker de tickets, así que el **código de la iniciativa** se genera con una regla fija:
+
+```
+<SIGLAS>-<AAAAMM>          ejemplo: HSKL-202612
+```
+
+- **SIGLAS**: primera letra de cada palabra del nombre, en mayúsculas y sin acentos.
+  Solo se omiten estas palabras: `de, del, la, las, el, los, en, y, a, un, una`.
+  Quedan entre 2 y 8 letras.
+  - "Horus sin Kafka local" → `HSKL`
+  - "Yappy comercial en otros bancos" → `YCOB`
+- **AAAAMM**: año y mes en que se definió la iniciativa (`date +%Y%m`). Es fijo: no
+  cambia aunque el trabajo siga el mes siguiente.
+
+### Cómo crear una iniciativa (agentes)
+
+1. Pídele al mantenedor el **nombre de la iniciativa en palabras**. No lo inventes
+   ni lo deduzcas.
+2. Calcula las siglas con la regla, propón el código (ej. `HSKL-202612`) y **espera
+   su confirmación**. Si salen menos de 2 o más de 8 letras, pídele las siglas.
+3. Verifica que no exista: `git ls-remote --heads origin "release/<CODIGO>"`. Si
+   existe, detente y pregunta: ¿es la misma iniciativa (se reutiliza) o es otra
+   (hay que cambiar las siglas)?
+4. Con el código confirmado: `git fetch origin`, crea `release/<CODIGO>` desde
+   `origin/master` y pushéala sin commits; luego crea
+   `feature/<CODIGO>-<descripcion-corta>` desde esa release.
+
+La descripción corta va en minúsculas y con guiones
+(`feature/HSKL-202612-quitar-compose`). Varias features de la misma iniciativa
+comparten el código y cambian la descripción.
+
+## Ramas
+
+El repo tiene ramas protegidas (rulesets de GitHub). Un `git push` directo a una
+rama protegida falla, y no hay que intentar rodearlo.
+
+| Rama | Qué es | Nace de | Va hacia |
+|---|---|---|---|
+| `master` | Producto final, lo que usa el usuario | — | — |
+| `development` | Rama de respaldo, recibe todo lo entregado | `master` | — |
+| `release/<CODIGO>` | Un entregable pequeño (días, no meses) | `master` | `master` y `development` |
+| `feature/<CODIGO>-<descripcion>` | El trabajo concreto de una iniciativa | `release/<CODIGO>` | `release/<CODIGO>` |
+
+Reglas:
+
+- **Nunca** commitees ni pushees a `master`, `development` ni `release/*`.
+- Se trabaja siempre en `feature/<CODIGO>-<descripcion>`, creada desde su
+  `release/<CODIGO>`. El `<CODIGO>` (`SIGLAS-AAAAMM`) es el mismo en la release, en
+  la feature y en el scope de los commits.
+- El PR de una feature va **solo** hacia su `release/<CODIGO>`.
+- Los PR de `release/<CODIGO>` hacia `master` y hacia `development` los abre y
+  aprueba el mantenedor. `development` **nunca** se mergea a `master`, y solo
+  recibe ramas `release/*`.
+- Cualquier otra combinación origen → destino la rechaza el check
+  `validar-flujo-de-ramas`. Una release debe cumplir
+  `^release/[A-Z]{2,8}-20[0-9]{2}(0[1-9]|1[0-2])$`.
+- Si `git branch --show-current` no devuelve una `feature/<CODIGO>-...` válida,
+  **detente y pregunta** antes de modificar nada.
+- Si la iniciativa no tiene su `release/<CODIGO>`, sigue
+  [Cómo crear una iniciativa](#cómo-crear-una-iniciativa-agentes). No uses otra rama.
+
+### Cómo está protegido
+
+- `.github/CODEOWNERS`: toda aprobación pasa por el mantenedor.
+- `.github/workflows/validar-flujo-de-ramas.yml`: valida origen → destino en cada PR.
+- Rulesets sobre `master`, `development` y `release/**`: PR obligatorio, 1
+  aprobación de code owner, checks obligatorios (`validar-flujo-de-ramas` y los
+  tres jobs de CI), sin force push.
+- Método de merge: `squash` para feature → release; `merge` para release → master
+  y release → development (con squash, las ramas acumulan commits distintos con el
+  mismo contenido y generan conflictos).
+- **Los nombres de los checks son parte del contrato.** Renombrar un job de
+  `ci.yml` o de `validar-flujo-de-ramas.yml` rompe el ruleset: el check requerido
+  deja de existir y todos los PR quedan bloqueados. Si hay que renombrar uno,
+  se actualiza el ruleset en el mismo cambio.
+
 ## Versioning
 
-Before committing any changes, bump the version in `pyproject.toml`:
+La versión de `pyproject.toml` se sube **una sola vez por release**, en la rama
+`release/<CODIGO>`, antes de mergearla a `master`. **Las ramas `feature/*` no
+tocan la versión**: si dos features del mismo release la subieran, cada PR
+chocaría con el otro.
 
 | Tipo de cambio | Formato | Rango | Ejemplo |
 |---|---|---|---|
@@ -10,11 +93,13 @@ Before committing any changes, bump the version in `pyproject.toml`:
 | Ajuste significativo | `0.x.0` | x: 0–9 | `0.2.0` → `0.3.0` |
 | Nueva funcionalidad mayor | `x.0.0` | x: 0–∞ | `0.2.0` → `1.0.0` |
 
+Si el release agrupa varios cambios, la versión la define el de mayor alcance.
+
 ## Principles
 
 - **Modular** — cada dominio en su propio módulo (`aws/`, `db/`, `ssm/`, `kafka/`, `workflow/`)
 - **Retrocompatible** — no romper comandos existentes. Si un cambio altera comportamiento, version mayor
-- **Versionable** — todo cambio se versiona, se commitea y se pushea
+- **Versionable** — todo cambio se versiona, se commitea y se pushea (por el flujo de ramas)
 
 ## Estándar de diseño (frontend)
 
@@ -99,14 +184,18 @@ debería copiar ese patrón y agregar el ciclado de Tab.
 
 When a user requests an adjustment:
 
-1. Make the code change
-2. Update `version` in `pyproject.toml`
+1. Verify the branch: `git branch --show-current` must be
+   `feature/<CODIGO>-<descripcion>` with a valid `<CODIGO>` (`SIGLAS-AAAAMM`).
+   If it is not, stop and ask — see [Ramas](#ramas)
+2. Make the code change (do **not** touch `version` in `pyproject.toml`; it is
+   bumped once per release, see [Release](#release))
 3. Run the gate: `python -m pytest` (includes the ruff gate) and
    `python -m ruff check backend backend/tests`
-4. `git add -A && git commit -m "tipo(REP-XXXXXX): descripción concisa"`
-5. `git push`
+4. `git add -A && git commit -m "tipo(<CODIGO>): descripción concisa"`
+5. `git push -u origin feature/<CODIGO>-<descripcion>` and open a PR **towards
+   `release/<CODIGO>`** (never towards `master` or `development`)
 
-The issue name (`REP-XXXXXX`) goes in the scope of the message — see
+The initiative code goes in the scope of the message — see
 [Commit message format](#commit-message-format).
 
 If the change touches the API contract, regenerate the client in the same
@@ -114,9 +203,22 @@ commit: `cd frontend && npm run api:gen`. CI checks both halves — the spec
 (`frontend/openapi.json`) and the generated client (`frontend/src/app/api-gen/`)
 — and a stale one compiles fine and fails at runtime.
 
+## Release
+
+Lo hace el mantenedor (o un agente a pedido suyo), en la rama `release/<CODIGO>`,
+cuando las features del release ya están mergeadas y probadas:
+
+1. Bumpear `version` en `pyproject.toml` según la tabla de [Versioning](#versioning)
+2. Commit: `chore(<CODIGO>): bump versión a X.Y.Z`
+3. Abrir dos PR desde `release/<CODIGO>`: uno hacia `master` y otro hacia
+   `development`, ambos con método de merge `merge`
+4. El mantenedor revisa, prueba la app y mergea. Nada se mergea sin su aprobación
+
 ## CI
 
-`.github/workflows/ci.yml` is where the gate really runs. Three jobs:
+`.github/workflows/ci.yml` is where the gate really runs. It runs on every PR
+towards `master`, `development` and `release/**`, **without `paths` filters**:
+a required check that does not run leaves the PR blocked forever. Three jobs:
 
 - **backend** (Linux): ruff, pytest with coverage, and the check that
   `frontend/openapi.json` is up to date. Coverage cannot drop below 85%
@@ -127,6 +229,9 @@ commit: `cd frontend && npm run api:gen`. CI checks both halves — the spec
   (`taskkill`, the Toolhelp API for the process table) and the Windows
   assertions are marked with `skipif`, so on Linux they never ran at all.
   Without that job, half of `process_identity` was unverified.
+
+The three jobs are **required checks** in the rulesets, together with
+`validar-flujo-de-ramas`. Do not rename them (see [Ramas](#ramas)).
 
 The `prettier` check is **informative** (`continue-on-error`): the repo is not
 formatted yet — 147 files — and reformatting in the middle of a real change
@@ -158,46 +263,49 @@ in the same commit, and say in the description why the rule is safe here.
 
 ## Commit message format
 
-Use conventional commits (tipo en inglés, descripción en español) **con el issue name en el scope**:
+Use conventional commits (tipo en inglés, descripción en español) **con el código de la iniciativa en el scope**:
 
 ```
-tipo(REP-XXXXXX): descripción concisa en español
+tipo(<CODIGO>): descripción concisa en español
 ```
 
-- `feat(REP-000004):` — new feature
-- `fix(REP-000005):` — bug fix
-- `refactor(REP-000003):` — code restructuring
+- `feat(HSKL-202612):` — new feature
+- `fix(HSKL-202612):` — bug fix
+- `refactor(HSKL-202612):` — code restructuring
 - `docs:` — documentation only
 - `chore:` — tooling, config, dependencies
 
-El **issue name** es el código `REP-` que ya identifica el trabajo en este proyecto: es el mismo
-que va en la rama (`feature/REP-000003`, `release/REP-000003`). Números de GitHub (`#12`) son
-otra cosa y no van en el scope.
+El **código de la iniciativa** (`SIGLAS-AAAAMM`, ver [Nombrado de iniciativas](#nombrado-de-iniciativas))
+es el mismo que va en las ramas (`feature/HSKL-202612-...`, `release/HSKL-202612`). Números de
+GitHub (`#12`) son otra cosa y no van en el scope.
 
 Reglas del scope:
 
-- **Obligatorio** para `feat`, `fix` y `refactor`: todo cambio de comportamiento lleva su issue.
-- **Opcional** para `chore` y `docs`: esas cosas no siempre tienen issue asociado.
-- Sale de la rama actual: `git branch --show-current` → `feature/REP-000003` → scope `REP-000003`.
+- **Obligatorio** para `feat`, `fix` y `refactor`: todo cambio de comportamiento lleva su iniciativa.
+- **Opcional** para `chore` y `docs`: esas cosas no siempre pertenecen a una iniciativa.
+- Sale de la rama actual: `git branch --show-current` → `feature/HSKL-202612-quitar-compose` → scope `HSKL-202612`.
   Si el commit va a un `release/`, se usa el código del release.
-- Si el trabajo no tiene issue asignado todavía, **abrilo primero** en el tracker y recién ahí
+- Si el trabajo no tiene iniciativa todavía, **créala primero** (ver
+  [Cómo crear una iniciativa](#cómo-crear-una-iniciativa-agentes)) y recién ahí
   commiteá. No inventar un código.
-- Un commit que cubre varios issues va con el principal en el scope; los demás se mencionan en el
+- Un commit que cubre varias iniciativas va con la principal en el scope; las demás se mencionan en el
   cuerpo.
 
 El mensaje debe ser descriptivo: sujeto corto en español y, si el cambio es grande, un cuerpo
 con viñetas detallando qué se tocó.
 
-> El historial anterior a esta regla usaba el sufijo `(#2)` al final del asunto
-> (ej: `feat: portar paleta BBit con modo oscuro (#2)`). Ese formato queda superado: el issue name
-> va ahora en el scope. No reescribas historia para adaptarlo.
+> El historial anterior usaba el sufijo `(#2)` al final del asunto
+> (ej: `feat: portar paleta BBit con modo oscuro (#2)`) o códigos `REP-XXXXXX`. Esos
+> formatos quedan superados: el código de la iniciativa va ahora en el scope. No
+> reescribas historia para adaptarlo.
 
 Ejemplos:
 
 ```
-feat(REP-000004): endpoint que lista los esquemas de un ambiente
-fix(REP-000004): el selector de esquemas no recarga al cambiar de ambiente
-refactor(REP-000003): agrupar los recursos del backend bajo backend/
+feat(HSKL-202612): quitar Kafka del entorno de desarrollo local
+fix(HSKL-202612): el comando setup no falla si falta el compose
+refactor(YCOB-202701): agrupar los recursos del backend bajo backend/
+chore(HSKL-202612): bump versión a 0.3.0
 chore: bumpear ruff a 0.15
 ```
 
