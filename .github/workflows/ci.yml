@@ -7,7 +7,7 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
+    branches: [master, development, 'release/**']
 
 # Dos pushes seguidos a master: el primero quedo obsoleto en cuanto llego el
 # segundo. Gastar runner en los dos es tirar tiempo.

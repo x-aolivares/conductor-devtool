@@ -1,0 +1,34 @@
+name: validar-flujo-de-ramas
+
+on:
+  pull_request:
+    branches:
+      - master
+      - development
+      - 'release/**'
+
+jobs:
+  validar-flujo-de-ramas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validar rama origen según rama destino
+        env:
+          RAMA_ORIGEN: ${{ github.head_ref }}
+          RAMA_DESTINO: ${{ github.base_ref }}
+        run: |
+          PATRON_RELEASE='^release/REP-[0-9]{6}$'
+          PATRON_FEATURE='^feature/.+$'
+
+          if [[ "$RAMA_DESTINO" == "master" || "$RAMA_DESTINO" == "development" ]]; then
+            if [[ ! "$RAMA_ORIGEN" =~ $PATRON_RELEASE ]]; then
+              echo "Solo ramas release/REP-XXXXXX pueden ir a $RAMA_DESTINO (origen: $RAMA_ORIGEN)"
+              exit 1
+            fi
+          elif [[ "$RAMA_DESTINO" == release/* ]]; then
+            if [[ ! "$RAMA_ORIGEN" =~ $PATRON_FEATURE ]]; then
+              echo "Solo ramas feature/* pueden ir a $RAMA_DESTINO (origen: $RAMA_ORIGEN)"
+              exit 1
+            fi
+          fi
+
+          echo "Flujo válido: $RAMA_ORIGEN -> $RAMA_DESTINO"
