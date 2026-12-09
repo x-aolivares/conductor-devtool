@@ -20,7 +20,8 @@
 #   HORUS_REPO_URL     URL git para clonar (default: origin de este repo)
 #   HORUS_INSTALL_DIR  Directorio destino si se clona (default: $PWD/horus-devtool)
 #   HORUS_PYTHON_VERSION / HORUS_NODE_VERSION / HORUS_NPM_VERSION / HORUS_ANGULAR_CLI_VERSION
-#   HORUS_MAVEN_VERSION  Sobrescriben las versiones del env.base
+#                      Sobrescriben las versiones del env.base (Maven lo
+#                      versiona Odin en su toolchain.env)
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
@@ -116,21 +117,18 @@ load_versions() {
   NODE_VERSION="${HORUS_NODE_VERSION:-}"
   NPM_VERSION="${HORUS_NPM_VERSION:-}"
   ANGULAR_CLI_VERSION="${HORUS_ANGULAR_CLI_VERSION:-}"
-  MAVEN_VERSION="${HORUS_MAVEN_VERSION:-}"
 
   if [ -n "$base" ]; then
     [ -n "$PYTHON_VERSION" ]     || PYTHON_VERSION="$(read_env_key PYTHON_VERSION "$base" || true)"
     [ -n "$NODE_VERSION" ]       || NODE_VERSION="$(read_env_key NODE_VERSION "$base" || true)"
     [ -n "$NPM_VERSION" ]        || NPM_VERSION="$(read_env_key NPM_VERSION "$base" || true)"
     [ -n "$ANGULAR_CLI_VERSION" ]|| ANGULAR_CLI_VERSION="$(read_env_key ANGULAR_CLI_VERSION "$base" || true)"
-    [ -n "$MAVEN_VERSION" ]      || MAVEN_VERSION="$(read_env_key MAVEN_VERSION "$base" || true)"
   fi
 
   PYTHON_VERSION="${PYTHON_VERSION:-3.14.3}"
   NODE_VERSION="${NODE_VERSION:-24.15.0}"
   NPM_VERSION="${NPM_VERSION:-11.12.1}"
   ANGULAR_CLI_VERSION="${ANGULAR_CLI_VERSION:-22.1.6}"
-  MAVEN_VERSION="${MAVEN_VERSION:-3.9.16}"
   KAFKA_VERSION="${KAFKA_VERSION:-4.3.1}"
   KAFKA_SCALA_VERSION="${KAFKA_SCALA_VERSION:-2.13}"
   KAFDROP_VERSION="${KAFDROP_VERSION:-4.2.0}"
@@ -505,107 +503,6 @@ ensure_angular_cli() {
     success "Angular CLI ${installed} instalado"
   else
     warn "Angular CLI no se pudo confirmar en ${ANGULAR_CLI_VERSION} (detectado: ${installed:-ninguno})."
-  fi
-}
-
-# --- Maven -------------------------------------------------------------------
-# Maven todavía no es una capacidad de Odin (no está en su lista de `--need`):
-# se instala directo, user-level, en $TOOLS_DIR/maven, y se deja en el PATH
-# (sesión + ~/.bashrc, junto con MAVEN_HOME). Cuando Odin lo soporte, este
-# paso debería delegar como el resto de runtimes.
-
-maven_works() {
-  command -v mvn >/dev/null 2>&1
-}
-
-maven_version() {
-  mvn -v 2>/dev/null | head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true
-}
-
-# Dejar en PATH (sesión + ~/.bashrc) el Maven gestionado y exportar MAVEN_HOME.
-activate_managed_maven() {
-  local dest bin_dir
-  dest="$TOOLS_DIR/maven"; bin_dir="$dest/bin"
-  prepend_path "$bin_dir"
-  persist_path "$(win_to_posix "$bin_dir")" "Maven"
-  export MAVEN_HOME="$(win_to_posix "$dest")"
-  persist_env_var MAVEN_HOME "$(win_to_posix "$dest")" "MAVEN_HOME"
-}
-
-ensure_maven() {
-  info "Verificando Maven (${MAVEN_VERSION}) ..."
-
-  # Maven necesita un JDK: si esta shell no heredó JAVA_HOME (Odin corrió como
-  # hijo), tomarlo del Java gestionado.
-  if [ -z "${JAVA_HOME:-}" ]; then
-    local jh
-    for jh in "$HOME/.odin/tools/java" "$TOOLS_DIR/java"; do
-      if [ -d "$jh/bin" ]; then
-        export JAVA_HOME="$(win_to_posix "$jh")"
-        break
-      fi
-    done
-  fi
-
-  local dest bin_dir
-  dest="$TOOLS_DIR/maven"; bin_dir="$dest/bin"
-
-  # Ya instalado por Horus: reactivarlo en el PATH aunque haya otro mvn.
-  if [ -x "$bin_dir/mvn" ] || [ -f "$bin_dir/mvn.cmd" ]; then
-    activate_managed_maven
-    hash -r 2>/dev/null || true
-    success "Maven $(maven_version) (gestionado): $(command -v mvn)"
-    return 0
-  fi
-
-  # Maven de sistema: se acepta si cumple la versión objetivo (misma major).
-  if maven_works; then
-    local ver
-    ver="$(maven_version)"
-    if [ -n "$ver" ] && [ "${ver%%.*}" = "${MAVEN_VERSION%%.*}" ] && version_gte "$ver" "$MAVEN_VERSION"; then
-      success "Maven ${ver} encontrado: $(command -v mvn)"
-      return 0
-    fi
-    warn "Maven ${ver:-sin versión legible} no cumple el objetivo ${MAVEN_VERSION}; se instalará el gestionado."
-  fi
-
-  local archive="apache-maven-${MAVEN_VERSION}-bin.tar.gz"
-  local url="https://dlcdn.apache.org/maven/maven-3/${MAVEN_VERSION}/binaries/${archive}"
-  local archive_url="https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/${archive}"
-  local tmp="$TOOLS_DIR/${archive}"
-  info "Descargando Maven ${MAVEN_VERSION} desde Apache ..."
-  rm -f "$tmp" 2>/dev/null || true
-  if ! download "$url" "$tmp"; then
-    # dlcdn solo conserva las últimas versiones por línea; el resto vive en archive.
-    warn "dlcdn no respondió por ${MAVEN_VERSION}; probando archive.apache.org ..."
-    rm -f "$tmp" 2>/dev/null || true
-    if ! download "$archive_url" "$tmp"; then
-      rm -f "$tmp" 2>/dev/null || true
-      warn "No se pudo descargar Maven ${MAVEN_VERSION}. Revisá la red o instalá Maven y ponelo en el PATH."
-      return 0
-    fi
-  fi
-
-  info "Extrayendo Maven en $dest ..."
-  rm -rf "$dest" "$TOOLS_DIR/apache-maven-${MAVEN_VERSION}"
-  # Ruta relativa dentro del dir: en Windows/MSYS, un path con "C:/" hace que
-  # GNU tar lo interprete como host remoto (mismo cuidado que en Kafka).
-  if ! (cd "$TOOLS_DIR" && tar -xzf "$archive"); then
-    rm -f "$tmp" 2>/dev/null || true
-    warn "No se pudo extraer Maven. Necesitás 'tar' (incluido en Git Bash) o revisá $TOOLS_DIR."
-    return 0
-  fi
-  mv "$TOOLS_DIR/apache-maven-${MAVEN_VERSION}" "$dest"
-  rm -f "$tmp"
-  [ "$PLATFORM" = "windows" ] || chmod +x "$dest/bin/mvn" 2>/dev/null || true
-
-  activate_managed_maven
-  hash -r 2>/dev/null || true
-  if maven_works; then
-    success "Maven listo: $(mvn -v 2>/dev/null | head -n 1 | tr -d '\r')"
-    mkdir -p "$HORUS_HOME/state" && echo "${MAVEN_VERSION}" > "$HORUS_HOME/state/installed_maven"
-  else
-    warn "Maven instalado en $dest pero no quedó en PATH. Revisá $bin_dir."
   fi
 }
 
@@ -1051,7 +948,7 @@ ODIN_INSTALL_URL="${ODIN_INSTALL_URL:-https://raw.githubusercontent.com/x-aoliva
 
 ensure_via_odin() {
   local service="horus-devtool"
-  local needs="python,node,npm,angular,java,awscli,session-manager,kafka"
+  local needs="python,node,npm,angular,java,maven,awscli,session-manager,kafka"
   info "Asegurando runtimes via Odin (source of truth) ..."
   info "  servicio: $service"
   info "  needs:    $needs"
@@ -1064,9 +961,8 @@ ensure_via_odin() {
   # Odin corre como proceso hijo: su PATH no llega a esta shell. Agregar los
   # binarios de Odin acá para que install_frontend_deps/verify encuentren
   # npm/node/java (mismo problema que resolvemos abajo para PYTHON_CMD).
-  # OJO: `maven` NO va en $needs — Odin todavía no lo conoce como capacidad y
-  # devolverla con error rompería este paso; Maven se instala directo más
-  # abajo (ensure_maven). El dir queda en la lista por si Odin lo suma.
+  # Maven va en $needs como el resto: lo instala Odin (capacidad `maven`,
+  # versión en su toolchain.env) y acá solo se activa/persiste su bin.
   local odin_pair odin_dir odin_label
   local -a odin_pairs=(
     "$HOME/.odin/tools/node|Odin Node"
@@ -1123,15 +1019,12 @@ main() {
   cd "$REPO_DIR"
 
   load_versions
-  info "Versiones objetivo (proyecto): Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION} | Maven ${MAVEN_VERSION}"
+  info "Versiones objetivo (proyecto): Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION} | Maven: el de Odin (toolchain.env)"
   info "Runtimes los gestiona Odin (source of truth): $ODIN_INSTALL_URL"
   echo
 
   # 1) Runtimes/herramientas (delegado a Odin)
   ensure_via_odin
-  echo
-  # Maven: Odin aún no lo soporta; instalación directa user-level + PATH.
-  ensure_maven
   echo
 
   # 2) Bootstrap del paquete (proyecto)

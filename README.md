@@ -26,12 +26,12 @@ bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/ma
 
 ## Qué instala el bootstrap
 
-`install.sh` garantiza el toolchain (versiones definidas en `backend/config/env.base`: `PYTHON_VERSION`, `NODE_VERSION`, `NPM_VERSION`, `ANGULAR_CLI_VERSION`, `MAVEN_VERSION`) y deja `horus` y las herramientas instaladas listos en el PATH (sesión + `~/.bashrc`). Todo se instala a nivel usuario (sin admin), estandarizado bajo `~/.horus/tools`:
+`install.sh` garantiza el toolchain (versiones definidas en `backend/config/env.base`: `PYTHON_VERSION`, `NODE_VERSION`, `NPM_VERSION`, `ANGULAR_CLI_VERSION`; Maven lo versiona Odin en su `toolchain.env`) y deja `horus` y las herramientas instaladas listos en el PATH (sesión + `~/.bashrc`). Todo se instala a nivel usuario (sin admin): lo compartido vía Odin en `~/.odin/tools` y lo propio de Horus en `~/.horus/tools`:
 
 1. **Python** — versión requerida, en `~/.horus/tools/python`.
 2. **Node + npm** — versión requerida, en `~/.horus/tools/node`.
 3. **Angular CLI** — versión alineada al proyecto.
-4. **Maven** — versión requerida (`MAVEN_VERSION`), en `~/.horus/tools/maven`, con `mvn` en el PATH y `MAVEN_HOME` exportado. Odin todavía no lo soporta como capacidad, así que lo instala directo Horus (necesita el Java de Odin).
+4. **Maven** — instalado por Odin (capacidad `maven`) en `~/.odin/tools/maven`, con `mvn` en el PATH y `MAVEN_HOME` exportado; la versión objetivo es la del `toolchain.env` de Odin.
 5. **AWS CLI** — `awscli` (Python, user-level) si falta.
 6. **Session Manager Plugin** — en `~/.horus/tools` (user-level) si falta.
 7. **Backend** — `python -m pip install -e .` (instala el comando `horus`).

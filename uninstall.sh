@@ -362,25 +362,12 @@ uninstall_session_manager_plugin() {
   success "[ssm] session-manager-plugin eliminado."
 }
 
-uninstall_maven() {
-  # Instalación user-level actual: $TOOLS_DIR/maven (directa, no vía Odin).
-  if [ -d "$TOOLS_DIR/maven" ]; then
-    info "[maven] Eliminando Maven instalado por horus ..."
-    rm -rf "$TOOLS_DIR/maven"
-    success "[maven] Directorio $TOOLS_DIR/maven eliminado."
-  else
-    info "[maven] Maven gestionado por horus no encontrado (nada que hacer)."
-  fi
-
-  remove_path_block "Maven"
-  remove_path_block "MAVEN_HOME"
-  rm -f "$HORUS_HOME/state/installed_maven"
-}
-
 # --- 7) PATH / shell integration en ~/.bashrc -------------------------------
 clean_bashrc_path() {
   info "Limpiando entradas de PATH e integración de shell en ~/.bashrc ..."
-  # Marcadores exactos que install.sh escribió.
+  # Marcadores exactos que install.sh escribió. Los de Maven son de la época
+  # en que Horus lo instalaba directo (hoy lo gestiona Odin: su PATH lo
+  # limpia el --release de Odin); quedan por si el bloque viejo está presente.
   remove_path_block "Maven"
   remove_path_block "MAVEN_HOME"
   remove_path_block "Python Scripts (horus)"
@@ -601,8 +588,6 @@ main() {
     uninstall_awscli
     echo
     uninstall_session_manager_plugin
-    echo
-    uninstall_maven
     echo
     uninstall_node
     echo
