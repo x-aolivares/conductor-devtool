@@ -1,4 +1,4 @@
-name: validar-flujo-de-ramas
+name: Validation for the branch workflow
 
 on:
   pull_request:
@@ -8,10 +8,11 @@ on:
       - 'release/**'
 
 jobs:
-  validar-flujo-de-ramas:
+  branch-workflow-validation:
+    name: Validation for the branch workflow
     runs-on: ubuntu-latest
     steps:
-      - name: Validar rama origen según rama destino
+      - name: Validation for the branch workflow
         env:
           RAMA_ORIGEN: ${{ github.head_ref }}
           RAMA_DESTINO: ${{ github.base_ref }}
