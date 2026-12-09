@@ -3,6 +3,7 @@
 
 import { EnvironmentInfo } from '../models/environment-info';
 export interface EnvironmentsResponse {
+  base_exists?: boolean;
   config_dir: string;
   environments: Array<EnvironmentInfo>;
   override_set: boolean;

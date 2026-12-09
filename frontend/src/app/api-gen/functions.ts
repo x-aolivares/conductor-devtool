@@ -3,6 +3,12 @@
 
 export type { ListEnvironments$Params as ListEnvironments$Params } from './fn/envs/list-environments';
 export { listEnvironments as listEnvironments } from './fn/envs/list-environments';
+export type { GetEnvFile$Params as GetEnvFile$Params } from './fn/envs/get-env-file';
+export { getEnvFile as getEnvFile } from './fn/envs/get-env-file';
+export type { UpsertEnvFile$Params as UpsertEnvFile$Params } from './fn/envs/upsert-env-file';
+export { upsertEnvFile as upsertEnvFile } from './fn/envs/upsert-env-file';
+export type { DeleteEnvFile$Params as DeleteEnvFile$Params } from './fn/envs/delete-env-file';
+export { deleteEnvFile as deleteEnvFile } from './fn/envs/delete-env-file';
 export type { DiffDbObject$Params as DiffDbObject$Params } from './fn/db/diff-db-object';
 export { diffDbObject as diffDbObject } from './fn/db/diff-db-object';
 export type { ListDbSchemas$Params as ListDbSchemas$Params } from './fn/db/list-db-schemas';

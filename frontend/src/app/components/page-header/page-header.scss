@@ -40,6 +40,10 @@ h1 {
    contenido, no el de media pantalla. */
 .page-header__controls {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 /* En pantalla angosta el control se apila abajo del título y ocupa el ancho
