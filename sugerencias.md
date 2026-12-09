@@ -2,6 +2,14 @@
 
 Propuestas para que el flujo de `/ypd-build` pueda compilar y probar servicios Java (`yappy-trnxd-*`) desde la máquina de un desarrollador. Hoy el instalador no deja Maven disponible.
 
+## Estado
+
+- [x] **Punto 1** — `ensure_maven()` en `install.sh`: Apache Maven `3.9.16` (fijado con `MAVEN_VERSION` en `env.base`, override `HORUS_MAVEN_VERSION`) en `~/.horus/tools/maven`, `mvn` en el PATH (sesión + `~/.bashrc`) y `MAVEN_HOME` exportado, con fallback `archive.apache.org`.
+- [x] **Punto 3** — `verify()` chequea `mvn -v` y marca error explícito si falta.
+- [ ] **Punto 4** — Odin no tiene capacidad `maven` (verificado en su `install.sh`): no se agregó a `needs`; queda la instalación directa de Horus hasta que Odin lo soporte.
+- [ ] **Punto 2** — falta confirmar la versión de Java que exige `backend-parent` (el instalador pide 25).
+- [ ] **Punto 5** — wrapper `mvnw` en los servicios Java: historia aparte, en cada repo.
+
 ## Hallazgos
 
 - `install.sh` no tiene ningún paso para Maven. Las herramientas que asegura son: Python, Node, npm, Angular CLI, Java, AWS CLI, Session Manager Plugin y Kafka.

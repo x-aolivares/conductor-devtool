@@ -112,6 +112,42 @@ def test_install_sh_uses_python_m_pip_not_bare_pip():
             raise AssertionError(f"bare pip found in install.sh: {stripped}")
 
 
+def test_install_sh_owns_maven_installation():
+    """Maven is a horus-managed tool: installed user-level and put on PATH."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert "ensure_maven()" in text
+    assert "apache-maven-${MAVEN_VERSION}-bin.tar.gz" in text
+    assert "dlcdn.apache.org/maven" in text
+    # PATH must be persisted (session prepend alone does not survive the installer).
+    assert 'persist_path "$(win_to_posix "$bin_dir")" "Maven"' in text
+    assert "MAVEN_HOME" in text
+
+
+def test_install_sh_maven_locals_do_not_self_reference():
+    """`local dest=... bin_dir="$dest/bin"` dies under `set -u` (unbound dest)."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    for line in text.splitlines():
+        stripped = line.strip()
+        assert not (
+            stripped.startswith("local dest=")
+            and 'bin_dir="$dest/bin"' in stripped
+        ), f"self-referencing local in install.sh: {stripped}"
+
+
+def test_install_sh_verifies_mvn_on_path():
+    """verify() must fail loud when mvn is missing (Java builds need it)."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert "command -v mvn" in text
+    assert "mvn -v" in text
+
+
+def test_env_example_pins_maven_version():
+    env_example = (
+        REPO_ROOT / "backend" / "config" / "env.base.example"
+    ).read_text(encoding="utf-8")
+    assert "MAVEN_VERSION=" in env_example
+
+
 def test_install_sh_points_to_setup_for_config():
     text = INSTALL_SH.read_text(encoding="utf-8")
     assert "horus setup" in text
