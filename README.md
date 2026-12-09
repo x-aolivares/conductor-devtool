@@ -37,7 +37,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/ma
 7. **Kafka** — server + Kafdrop UI en `~/.horus/tools/kafka`; las configs del proyecto quedan en `devkit/kafka/config`.
 8. **Config** — valida/crea archivos de entorno (`env.base`, etc.) y la integración de shell.
 
-> **Nota:** Kafdrop UI requiere **Java 17+** instalado en el sistema (`java --version`). El instalador no instala Java.
+> **Nota:** Kafka (server y Kafdrop UI) requiere **Java 25+**. `install.sh` lo instala automáticamente (Temurin) en `~/.horus/tools/java` si no hay `java` en el PATH.
 
 ### Estructura de Kafka
 

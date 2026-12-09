@@ -466,26 +466,24 @@ ensure_npm() {
 # --- Angular CLI -------------------------------------------------------------
 ensure_angular_cli() {
   info "Verificando Angular CLI (${ANGULAR_CLI_VERSION}) ..."
-  local need_install=1
-  if command -v ng >/dev/null 2>&1; then
-    local ng_ver
-    ng_ver="$(ng version 2>/dev/null | grep -oE 'Angular CLI: *[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
-    if [ "$ng_ver" = "$ANGULAR_CLI_VERSION" ]; then
-      success "Angular CLI ${ng_ver} (ok)"
-      need_install=0
-    elif [ -n "$ng_ver" ]; then
-      info "Angular CLI ${ng_ver} difiere del objetivo ${ANGULAR_CLI_VERSION}; se ajustará."
-    fi
+  local current=""
+  current="$(npm list -g --depth=0 @angular/cli 2>/dev/null | grep -oE '@angular/cli@[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+  if [ "$current" = "$ANGULAR_CLI_VERSION" ]; then
+    success "Angular CLI ${current} (ok)"
+    return 0
   fi
-  if [ "$need_install" -eq 1 ]; then
-    info "Instalando Angular CLI @${ANGULAR_CLI_VERSION} ..."
-    npm install -g "@angular/cli@${ANGULAR_CLI_VERSION}" >/dev/null
-    hash -r 2>/dev/null || true
-    if command -v ng >/dev/null 2>&1; then
-      success "Angular CLI $(ng version 2>/dev/null | grep -oE 'Angular CLI: *[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || echo "$ANGULAR_CLI_VERSION") instalado"
-    else
-      warn "Angular CLI instalado pero 'ng' no quedó en PATH; usá 'npx ng' dentro de frontend/."
-    fi
+  if [ -n "$current" ]; then
+    info "Angular CLI ${current} difiere del objetivo ${ANGULAR_CLI_VERSION}; se ajustará."
+  fi
+  info "Instalando Angular CLI @${ANGULAR_CLI_VERSION} ..."
+  npm install -g "@angular/cli@${ANGULAR_CLI_VERSION}"
+  hash -r 2>/dev/null || true
+  local installed=""
+  installed="$(npm list -g --depth=0 @angular/cli 2>/dev/null | grep -oE '@angular/cli@[0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+  if [ "$installed" = "$ANGULAR_CLI_VERSION" ]; then
+    success "Angular CLI ${installed} instalado"
+  else
+    warn "Angular CLI no se pudo confirmar en ${ANGULAR_CLI_VERSION} (detectado: ${installed:-ninguno})."
   fi
 }
 
@@ -495,6 +493,98 @@ ensure_angular_cli() {
 aws_cli_works() {
   command -v aws >/dev/null 2>&1 || return 1
   aws --version >/dev/null 2>&1
+}
+
+java_works() {
+  command -v java >/dev/null 2>&1
+}
+
+ensure_java() {
+  local required_major="${JAVA_VERSION:-25}"
+  info "Verificando Java (requiere ${required_major}+) ..."
+  if java_works; then
+    local ver
+    ver="$(java -version 2>&1 | head -n 1 || true)"
+    success "Java encontrado: ${ver}"
+    return 0
+  fi
+
+  local dest="$TOOLS_DIR/java"
+  local api_os api_arch archive ext
+  case "$PLATFORM" in
+    windows) api_os="windows"; ext="zip" ;;
+    mac)     api_os="mac";     ext="tar.gz" ;;
+    *)       api_os="linux";   ext="tar.gz" ;;
+  esac
+  case "$ARCH_NORM" in
+    arm64) api_arch="aarch64" ;;
+    *)     api_arch="x64" ;;
+  esac
+
+  local url="https://api.adoptium.net/v3/binary/latest/${required_major}/ga/${api_os}/${api_arch}/jdk/hotspot/normal/eclipse"
+  local tmp="$TOOLS_DIR/java-download.${ext}"
+  info "Descargando Java ${required_major} (Temurin, ${api_os}-${api_arch}) ..."
+  rm -f "$tmp" 2>/dev/null || true
+  download "$url" "$tmp"
+
+  info "Extrayendo Java en $dest ..."
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  if [ "$ext" = "zip" ]; then
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -qo "$tmp" -d "$dest"
+    elif command -v powershell.exe >/dev/null 2>&1; then
+      powershell.exe -NoProfile -Command "Expand-Archive -Force -Path '$(cygpath -w "$tmp" 2>/dev/null || echo "$tmp")' -DestinationPath '$(cygpath -w "$dest" 2>/dev/null || echo "$dest")'"
+    else
+      rm -f "$tmp"
+      warn "Necesito 'unzip' o PowerShell para extraer Java."
+      return 0
+    fi
+  else
+    tar -xzf "$tmp" -C "$dest"
+  fi
+  rm -f "$tmp"
+
+  # El archivo extrae un directorio versionado (jdk-25...). Mover su contenido a $dest.
+  local inner
+  inner="$(find "$dest" -mindepth 1 -maxdepth 1 -type d | head -n 1 || true)"
+  if [ -n "$inner" ] && [ -d "$inner/bin" ]; then
+    local tmpdir="$TOOLS_DIR/.java-tmp"
+    rm -rf "$tmpdir"
+    mv "$inner" "$tmpdir"
+    rm -rf "$dest"
+    mv "$tmpdir" "$dest"
+  fi
+
+  local bin_dir="$dest/bin"
+  if [ -d "$bin_dir" ]; then
+    prepend_path "$bin_dir"
+    persist_path "$(win_to_posix "$bin_dir")" "Java"
+    # JAVA_HOME para herramientas que lo requieran.
+    export JAVA_HOME="$(win_to_posix "$dest")"
+    local java_home_line="export JAVA_HOME=\"$(win_to_posix "$dest")\""
+    local bashrc="$HOME/.bashrc"
+    local marker="# horus: JAVA_HOME"
+    if [ -f "$bashrc" ] && grep -qF "$marker" "$bashrc"; then
+      true
+    else
+      {
+        echo ""
+        echo "$marker"
+        echo "$java_home_line"
+      } >> "$bashrc"
+      success "JAVA_HOME configurado en ~/.bashrc"
+    fi
+    hash -r 2>/dev/null || true
+    if java_works; then
+      success "Java listo: $(java -version 2>&1 | head -n 1)"
+      mkdir -p "$HORUS_HOME/state" && echo "${required_major}" > "$HORUS_HOME/state/installed_java"
+    else
+      warn "Java instalado en $dest pero no quedó en PATH. Revisá $bin_dir."
+    fi
+  else
+    warn "No se encontró bin/java dentro de $dest."
+  fi
 }
 
 ensure_awscli() {
@@ -555,6 +645,14 @@ ensure_session_manager_plugin() {
       return 0
     fi
     rm -f "$tmp"
+    # Algunos paquetes traen un package.zip interno (contiene bin/session-manager-plugin.exe)
+    if [ -f "$dest/package.zip" ]; then
+      if command -v unzip >/dev/null 2>&1; then
+        unzip -qo "$dest/package.zip" -d "$dest"
+      elif command -v powershell.exe >/dev/null 2>&1; then
+        powershell.exe -NoProfile -Command "Expand-Archive -Force -Path '$(cygpath -w "$dest/package.zip" 2>/dev/null || echo "$dest/package.zip")' -DestinationPath '$(cygpath -w "$dest" 2>/dev/null || echo "$dest")'"
+      fi
+    fi
     # El zip trae bin/session-manager-plugin.exe
     local p
     for p in "$dest/bin" "$dest" "$dest/SessionManagerPlugin/bin"; do
@@ -783,6 +881,11 @@ verify() {
   else
     warn "npm no está en PATH"; ok=0
   fi
+  if command -v java >/dev/null 2>&1; then
+    success "java: $(java -version 2>&1 | head -n 1 | tr -d '\r')"
+  else
+    warn "java no está en PATH"; ok=0
+  fi
   return $ok
 }
 
@@ -795,7 +898,8 @@ main() {
   cd "$REPO_DIR"
 
   load_versions
-  info "Versiones objetivo: Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION}"
+  JAVA_VERSION="${HORUS_JAVA_VERSION:-${JAVA_VERSION:-25}}"
+  info "Versiones objetivo: Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION} | Java ${JAVA_VERSION}"
   echo
 
   # 1) Runtimes (serializado)
@@ -804,6 +908,8 @@ main() {
   ensure_node
   echo
   ensure_angular_cli
+  echo
+  ensure_java
   echo
 
   # 2) Herramientas externas (AWS, user-level)
