@@ -1,4 +1,4 @@
-name: validar-flujo-de-ramas
+name: Validation for the branch workflow
 
 on:
   pull_request:
@@ -8,7 +8,8 @@ on:
       - 'release/**'
 
 jobs:
-  validar-flujo-de-ramas:
+  branch-workflow-validation:
+    name: Validation for the branch workflow
     runs-on: ubuntu-latest
     steps:
       - name: Validation for the branch workflow
