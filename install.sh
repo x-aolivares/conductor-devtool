@@ -889,6 +889,38 @@ verify() {
   return $ok
 }
 
+# --- Odin (source of truth for runtimes) ------------------------------------
+ODIN_INSTALL_URL="${ODIN_INSTALL_URL:-https://raw.githubusercontent.com/x-aolivares/odin-devtool/master/install.sh}"
+
+ensure_via_odin() {
+  local service="horus-devtool"
+  local needs="python,node,npm,angular,java,awscli,session-manager,kafka"
+  info "Asegurando runtimes via Odin (source of truth) ..."
+  info "  servicio: $service"
+  info "  needs:    $needs"
+  if bash <(curl -fsSL "$ODIN_INSTALL_URL") --service "$service" --need "$needs"; then
+    success "Runtimes asegurados por Odin."
+  else
+    warn "Odin terminó con errores parciales; se continúa con la instalación del proyecto (revisá arriba)."
+  fi
+
+  # Re-resolver python después de Odin (puede haberlo instalado en ~/.odin/tools)
+  PYTHON_CMD=""
+  if [ -n "${PYTHON_BIN:-}" ]; then
+    PYTHON_CMD="$PYTHON_BIN"
+  elif [ "$PLATFORM" = "windows" ] && [ -x "$TOOLS_DIR/python/python.exe" ]; then
+    PYTHON_CMD="$TOOLS_DIR/python/python.exe"
+  elif [ -x "$HOME/.odin/tools/python/python.exe" ]; then
+    PYTHON_CMD="$HOME/.odin/tools/python/python.exe"
+  elif [ -x "$HOME/.odin/tools/python/bin/python3" ]; then
+    PYTHON_CMD="$HOME/.odin/tools/python/bin/python3"
+  elif command -v python3 >/dev/null 2>&1; then
+    PYTHON_CMD="$(command -v python3)"
+  elif command -v python >/dev/null 2>&1; then
+    PYTHON_CMD="$(command -v python)"
+  fi
+}
+
 # --- Main --------------------------------------------------------------------
 main() {
   printf '\n%s=== horus-devtool bootstrap (%s/%s) ===%s\n\n' "$C_CYAN" "$PLATFORM" "$ARCH_NORM" "$C_RESET"
@@ -898,27 +930,15 @@ main() {
   cd "$REPO_DIR"
 
   load_versions
-  JAVA_VERSION="${HORUS_JAVA_VERSION:-${JAVA_VERSION:-25}}"
-  info "Versiones objetivo: Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION} | Java ${JAVA_VERSION}"
+  info "Versiones objetivo (proyecto): Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION}"
+  info "Runtimes los gestiona Odin (source of truth): $ODIN_INSTALL_URL"
   echo
 
-  # 1) Runtimes (serializado)
-  ensure_python
-  echo
-  ensure_node
-  echo
-  ensure_angular_cli
-  echo
-  ensure_java
+  # 1) Runtimes/herramientas (delegado a Odin)
+  ensure_via_odin
   echo
 
-  # 2) Herramientas externas (AWS, user-level)
-  ensure_awscli
-  echo
-  ensure_session_manager_plugin
-  echo
-
-  # 3) Bootstrap del paquete (necesario para que exista el comando `horus`)
+  # 2) Bootstrap del paquete (proyecto)
   install_backend_deps
   echo
   install_frontend_deps
@@ -926,11 +946,7 @@ main() {
   ensure_horus_on_path
   echo
 
-  # 4) Kafka (server + UI) — instalación en install.sh (fuente de verdad)
-  ensure_kafka
-  echo
-
-  # 5) Config/shell (solo validación/creación de env files; sin instalaciones)
+  # 3) Config/shell (solo validación/creación de env files; sin instalaciones)
   info "Configuración (horus setup: env files / shell integration) ..."
   if command -v horus >/dev/null 2>&1; then
     horus setup || warn "horus setup terminó con advertencias (revisá la salida arriba)."

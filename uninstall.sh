@@ -541,6 +541,18 @@ verify_clean() {
   return $leftovers
 }
 
+
+ODIN_INSTALL_URL="${ODIN_INSTALL_URL:-https://raw.githubusercontent.com/x-aolivares/odin-devtool/master/install.sh}"
+release_via_odin() {
+  info "Liberando runtimes via Odin (service: horus-devtool) ..."
+  if bash <(curl -fsSL "$ODIN_INSTALL_URL") --service horus-devtool --release; then
+    success "Odin procesó la liberación de horus-devtool."
+    return 0
+  else
+    warn "No se pudo liberar via Odin; se continúa con desinstalación local."
+    return 1
+  fi
+}
 # --- Main --------------------------------------------------------------------
 main() {
   printf '\n%s=== horus-devtool uninstall (%s/%s) ===%s\n\n' "$C_CYAN" "$PLATFORM" "$ARCH_NORM" "$C_RESET"
@@ -560,19 +572,29 @@ main() {
   echo
   uninstall_backend_deps
   echo
-  uninstall_angular_cli
+  local skip_runtime=0
+  if release_via_odin; then
+    skip_runtime=1
+    info "Runtimes gestionados por Odin: se omite borrado físico local (Odin hace GC por consumidores)."
+  fi
   echo
-  uninstall_awscli
-  echo
-  uninstall_session_manager_plugin
-  echo
-  uninstall_node
-  echo
-  uninstall_python
+  if [ "$skip_runtime" -eq 0 ]; then
+    uninstall_angular_cli
+    echo
+    uninstall_awscli
+    echo
+    uninstall_session_manager_plugin
+    echo
+    uninstall_node
+    echo
+    uninstall_python
+    echo
+    uninstall_kafka
+  else
+    info "Omitiendo borrado físico de runtimes (delegado a Odin)."
+  fi
   echo
   clean_bashrc_path
-  echo
-  uninstall_kafka
   echo
   cleanup_dirs
   echo
