@@ -44,12 +44,13 @@ def test_readme_kafka_path_matches_config_default(monkeypatch):
     """README must document the default Kafka install location and config location."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     monkeypatch.delenv("HORUS_HOME", raising=False)
+    monkeypatch.delenv("ODIN_HOME", raising=False)
     from horus_library.config import default_kafka_path
 
     default = default_kafka_path().replace("\\", "/")
-    # Default install is standardized under the horus tools dir.
-    assert default.endswith("/.horus/tools/kafka")
-    assert "~/.horus/tools/kafka" in readme
+    # Default install is managed by Odin under the odin tools dir.
+    assert default.endswith("/.odin/tools/kafka")
+    assert "~/.odin/tools/kafka" in readme
     # Config templates stay in the project (source of truth).
     assert "devkit/kafka/config" in readme
 

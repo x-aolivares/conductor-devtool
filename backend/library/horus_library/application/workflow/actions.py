@@ -22,14 +22,14 @@ import os
 import subprocess
 from dataclasses import dataclass
 
-from horus_library.adapters import process_tracker
+from horus_library.adapters import process_identity, process_tracker
 from horus_library.adapters.logging import info as log_info
 from horus_library.adapters.processes import BaseCommand, ToolUnavailable, tunnel_log_path
 from horus_library.adapters.ssm.targets import CLUSTER_ALIASES, cluster_remote_host
 from horus_library.application.workflow.models import is_foreign, is_live, state_of
 from horus_library.application.workflow.registry import resources_for
 from horus_library.application.workflow.service import _owner
-from horus_library.application.workflow.supervisor import stop_pid, supervise
+from horus_library.application.workflow.supervisor import _port_owner_pid, stop_pid, supervise
 from horus_library.config import Config, aws_port_of
 
 
@@ -89,6 +89,22 @@ def ensure_port_free(port: int, cluster: str = "") -> None:
     for entry in holders:
         if is_live(state_of(entry)):
             raise StartRefused(f"El puerto local {port} ya lo está usando {_describe(entry)}")
+
+    # Un proceso vivo sin tracking (huérfano de otra sesión: el agent de ayer
+    # que sigue en el 9091) no aparece como holder: el puerto se lee libre y
+    # cada arranque spawnea un proceso condenado al bind, en loop. Si quien
+    # escucha no es ninguno de los holders vivos ni un descendiente de su
+    # shim, se rechaza nombrándolo en vez de spawnear a ciegas.
+    owner = _port_owner_pid(port)
+    if owner is not None and not any(
+        process_identity.is_descendant(owner, int(entry.get("pid") or 0))
+        for entry in holders
+    ):
+        raise StartRefused(
+            f"El puerto local {port} ya lo está usando el proceso {owner} "
+            "(no está trackeado por Horus; quedó de otra sesión). "
+            "Paralo antes de arrancar este recurso."
+        )
 
 
 def _definition(cfg: Config, key: str):

@@ -256,17 +256,23 @@ class KafkaService:
         self._procs.append(proc)
         return proc
 
-    def _tracked_broker_alive(self) -> bool:
-        """Whether this project already started a broker that is still running.
+    def _tracked_alive_pid(self, target: str) -> int | None:
+        """Pid of a tracked ``kafka``/``target`` process that is still running.
 
-        The tracker knows about the brokers *we* started, including one that has
+        The tracker knows about the processes *we* started, including one that has
         not bound its port yet —which is exactly the window in which a second
-        click used to slip a second JVM onto the same storage.
+        click used to slip a second JVM onto the same storage (broker) or onto
+        the same UI port (Kafdrop, whose second JVM died at bind time while the
+        probe happily answered off the first one).
         """
-        for entry in process_tracker.get_tracked_processes(resource="kafka", target="server"):
+        for entry in process_tracker.get_tracked_processes(resource="kafka", target=target):
             if entry.get("alive"):
-                return True
-        return False
+                pid = entry.get("pid")
+                return int(pid) if pid else None
+        return None
+
+    def _tracked_broker_alive(self) -> bool:
+        return self._tracked_alive_pid("server") is not None
 
     def _start_server(self, detach: bool, owner: str = "cli") -> subprocess.Popen | None:
         props = self._kafka_core / "config" / "kraft" / "server.properties"
@@ -337,6 +343,14 @@ class KafkaService:
         ui_jar = self._kafka_ui / "main.jar"
         if not ui_jar.exists():
             raise KafkaUnavailable(f"Kafdrop UI jar not found: {ui_jar}")
+        # Como el broker: una segunda UI sobre el mismo puerto no llega ni a
+        # bindear ("Port 8080 was already in use") y el probe termina
+        # respondiendo del proceso viejo, marcando 'up' un pid muerto.
+        if (ui_pid := self._tracked_alive_pid("ui")) is not None:
+            raise KafkaUnavailable(
+                f"Ya hay una Kafdrop UI corriendo (PID {ui_pid}). "
+                "No se levanta una segunda sobre el mismo puerto."
+            )
         info(f"Starting Kafdrop UI on port {KAFDROP_UI_PORT}...")
 
         cmd = [
