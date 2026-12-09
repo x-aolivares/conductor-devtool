@@ -69,6 +69,9 @@ def tracker(tmp_path, monkeypatch):
 
 
 def _track(tracker, pid, *, alive=True, **overrides):
+    if not alive:
+        # The OS is the authority on liveness; a fake pid is simply not there.
+        pid = pid + 10_000_000
     entry = {
         "pid": pid,
         "resource": "tunnel",
@@ -87,9 +90,6 @@ def _track(tracker, pid, *, alive=True, **overrides):
     }
     tracker.mkdir(parents=True, exist_ok=True)
     (tracker / f"{pid}.json").write_text(json.dumps(entry))
-    if not alive:
-        # The OS is the authority on liveness; a fake pid is simply not there.
-        entry["pid"] = entry["pid"] + 10_000_000
 
 
 @contextlib.contextmanager

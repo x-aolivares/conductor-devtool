@@ -38,6 +38,7 @@ def _service(tmp_path) -> KafkaService:
         kafka_core_path=str(tmp_path / "kafka-core"),
         kafka_ui_path=str(ui),
         kafka_path=str(tmp_path / "kafka"),
+        kafka_config_ui=str(tmp_path / "kafka" / "config" / "ui"),
     )
     return KafkaService(cfg)
 
