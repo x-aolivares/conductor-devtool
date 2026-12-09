@@ -898,7 +898,7 @@ ensure_via_odin() {
   info "Asegurando runtimes via Odin (source of truth) ..."
   info "  servicio: $service"
   info "  needs:    $needs"
-  if bash <(curl -fsSL "$ODIN_INSTALL_URL") --service "$service" --need "$needs"; then
+  if bash <(curl -fsSL --ssl-no-revoke "$ODIN_INSTALL_URL") --service "$service" --need "$needs"; then
     success "Runtimes asegurados por Odin."
   else
     warn "Odin terminó con errores parciales; se continúa con la instalación del proyecto (revisá arriba)."
