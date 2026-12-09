@@ -815,6 +815,8 @@ main() {
   # 3) Bootstrap del paquete (necesario para que exista el comando `horus`)
   install_backend_deps
   echo
+  install_frontend_deps
+  echo
   ensure_horus_on_path
   echo
 

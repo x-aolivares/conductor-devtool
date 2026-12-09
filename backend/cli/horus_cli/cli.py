@@ -251,7 +251,7 @@ def _serve_web_with_watch(port: int, open_browser: bool) -> None:
     if not (frontend / "node_modules").exists():
         die(
             "Faltan las dependencias del frontend (frontend/node_modules no existe).\n"
-            "  Ejecuta 'horus setup --front' (o 'cd frontend && npm ci') y volve a intentar."
+            "  Ejecutá 'cd frontend && npm install' (o corré 'bash install.sh' para bootstrap completo) y volvé a intentar."
         )
 
     proxy = frontend / "proxy.conf.json"
@@ -382,7 +382,7 @@ def _build_web_frontend() -> None:
     if not (frontend / "node_modules").exists():
         die(
             "Faltan las dependencias del frontend (frontend/node_modules no existe).\n"
-            "  Ejecuta 'horus setup --front' (o 'cd frontend && npm ci') y volve a intentar."
+            "  Ejecutá 'cd frontend && npm install' (o corré 'bash install.sh' para bootstrap completo) y volvé a intentar."
         )
     info("Compilando frontend Angular (frontend/ -> dist/browser)...")
     result = subprocess.run(
@@ -847,7 +847,7 @@ def setup(
     if envs:
         success(f"  Entornos: {', '.join(sorted(envs))}")
     else:
-        warn("  No hay entornos creados. Usa: horus make environment <nombre> (ej. qa, uat, def)")
+        warn("  No hay entornos creados. Usa: horus make environment <nombre> (ej. qa, uat, dev)")
 
     print()
     success("Setup (config) completo. Instalaciones las maneja: bash install.sh")
