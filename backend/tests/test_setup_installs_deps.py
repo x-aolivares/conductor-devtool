@@ -104,7 +104,8 @@ def test_install_sh_owns_toolchain_and_deps():
 def test_install_sh_uses_python_m_pip_not_bare_pip():
     """Bare `pip` can resolve to a different interpreter than the script's python."""
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert '-m pip install -e "$REPO_DIR"' in text
+    assert '-m pip install' in text
+    assert '-e "$REPO_DIR"' in text
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("pip "):

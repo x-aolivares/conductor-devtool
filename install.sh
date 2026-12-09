@@ -826,7 +826,32 @@ install_backend_deps() {
   info "[backend] Instalando paquete (editable) con $PYTHON_CMD ..."
   # sys.executable/pip del python que acabamos de garantizar.
   "$PYTHON_CMD" -m pip install --upgrade pip >/dev/null 2>&1 || warn "No se pudo actualizar pip (continuando)."
-  "$PYTHON_CMD" -m pip install -e "$REPO_DIR"
+
+  # Permite forzar el índice (ej. corporativo/Artifactory) sin depender de
+  # la config global de pip. Si no se define, se usa la config existente.
+  local pip_index_args=()
+  if [ -n "${PIP_INDEX_URL:-}" ]; then
+    pip_index_args+=(--index-url "$PIP_INDEX_URL")
+  fi
+  if [ -n "${PIP_EXTRA_INDEX_URL:-}" ]; then
+    pip_index_args+=(--extra-index-url "$PIP_EXTRA_INDEX_URL")
+  fi
+
+  # build isolation re-descarga setuptools y falla cuando el índice corporativo
+  # sirve un paquete corrupto (hash mismatch / 0 bytes). Si setuptools ya está
+  # disponible, instalamos sin aislamiento usando el entorno actual.
+  if "$PYTHON_CMD" -c "import setuptools" >/dev/null 2>&1; then
+    "$PYTHON_CMD" -m pip install "${pip_index_args[@]}" -e "$REPO_DIR" --no-build-isolation
+  else
+    # Sin setuptools local: intenta instalación normal (build aislado).
+    # Si falla por índice, sugiere instalar setuptools desde el index correcto.
+    if ! "$PYTHON_CMD" -m pip install "${pip_index_args[@]}" -e "$REPO_DIR"; then
+      err "[backend] Falló la instalación. Si el error es hash mismatch de setuptools, ejecuta:"
+      err "  $PYTHON_CMD -m pip install --index-url ${PIP_INDEX_URL:-https://pypi.org/simple} 'setuptools>=68'"
+      err "  $PYTHON_CMD -m pip install -e '$REPO_DIR' --no-build-isolation"
+      return 1
+    fi
+  fi
   success "[backend] Dependencias Python instaladas."
 }
 
