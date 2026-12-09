@@ -904,6 +904,24 @@ ensure_via_odin() {
     warn "Odin terminó con errores parciales; se continúa con la instalación del proyecto (revisá arriba)."
   fi
 
+  # Odin corre como proceso hijo: su PATH no llega a esta shell. Agregar los
+  # binarios de Odin acá para que install_frontend_deps/verify encuentren
+  # npm/node/java (mismo problema que resolvemos abajo para PYTHON_CMD).
+  local odin_dir
+  for odin_dir in \
+    "$HOME/.odin/tools/node" \
+    "$HOME/.odin/tools/node/bin" \
+    "$HOME/.odin/tools/python" \
+    "$HOME/.odin/tools/python/Scripts" \
+    "$HOME/.odin/tools/python/bin" \
+    "$HOME/.odin/tools/java/bin" \
+    "$HOME/.odin/tools/session-manager-plugin/bin" \
+    "$HOME/.odin/tools/kafka/kafka-core/bin" \
+  ; do
+    prepend_path "$odin_dir"
+  done
+  hash -r 2>/dev/null || true
+
   # Re-resolver python después de Odin (puede haberlo instalado en ~/.odin/tools)
   PYTHON_CMD=""
   if [ -n "${PYTHON_BIN:-}" ]; then
