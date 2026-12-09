@@ -5,12 +5,10 @@ name: CI
 # en un momento un test fallo y casi entra igual. Que lo corra GitHub cada vez.
 on:
   push:
-    branches: [master]
-  pull_request:
-    branches: [master, development, 'release/**']
+    branches: [master, development, 'release/**', 'feature/**']
 
-# Dos pushes seguidos a master: el primero quedo obsoleto en cuanto llego el
-# segundo. Gastar runner en los dos es tirar tiempo.
+# Varios pushes seguidos a la misma rama: el anterior quedo obsoleto.
+# Solo importa el último commit.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
