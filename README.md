@@ -34,17 +34,17 @@ bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/ma
 4. **AWS CLI** — `awscli` (Python, user-level) si falta.
 5. **Session Manager Plugin** — en `~/.horus/tools` (user-level) si falta.
 6. **Backend** — `python -m pip install -e .` (instala el comando `horus`).
-7. **Kafka** — server + Kafdrop UI en `~/.horus/tools/kafka`; las configs del proyecto quedan en `devkit/kafka/config`.
+7. **Kafka** — server + Kafdrop UI en `~/.odin/tools/kafka` (instalado por Odin); las configs del proyecto quedan en `devkit/kafka/config`.
 8. **Config** — valida/crea archivos de entorno (`env.base`, etc.) y la integración de shell.
 
-> **Nota:** Kafka (server y Kafdrop UI) requiere **Java 25+**. `install.sh` lo instala automáticamente (Temurin) en `~/.horus/tools/java` si no hay `java` en el PATH.
+> **Nota:** Kafka (server y Kafdrop UI) requiere **Java 25+**. `install.sh` (vía Odin) lo instala automáticamente (Temurin) en `~/.odin/tools/java` si no hay `java` en el PATH.
 
 ### Estructura de Kafka
 
 Herramientas (instalación, estandarizada):
 
 ```
-~/.horus/tools/kafka/
+~/.odin/tools/kafka/
 ├── kafka-core/        # bin/, config/, libs/
 └── kafka-ui/          # main.jar (Kafdrop)
 ```
