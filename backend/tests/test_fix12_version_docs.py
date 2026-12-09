@@ -40,9 +40,10 @@ def test_readme_title_and_docs_fixed():
     assert "horus logs kafka server -f" in readme
 
 
-def test_readme_kafka_path_matches_config_default():
+def test_readme_kafka_path_matches_config_default(monkeypatch):
     """README must document the default Kafka install location and config location."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    monkeypatch.delenv("HORUS_HOME", raising=False)
     from horus_library.config import default_kafka_path
 
     default = default_kafka_path().replace("\\", "/")
