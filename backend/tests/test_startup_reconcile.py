@@ -151,11 +151,15 @@ def test_a_dead_web_entry_disappears_and_nothing_is_killed(tracker, kills):
     assert result["ghosts"] == 1
 
 
-def test_a_dead_entry_stops_answering_ensure_port_free(tracker, kills):
+def test_a_dead_entry_stops_answering_ensure_port_free(tracker, kills, monkeypatch):
     """Why this runs at startup rather than on every snapshot: `ensure_port_free`
     looks at liveness alone, so a dead entry keeps looking like a taken port for
     as long as the file exists."""
+    from horus_library.application.workflow import actions
     from horus_library.application.workflow.actions import ensure_port_free
+
+    # El dueño real del 9092 en esta máquina no es parte de este test.
+    monkeypatch.setattr(actions, "_port_owner_pid", lambda port: None)
 
     _track(tracker, DEAD_PID, owner=OWNER_WEB, local_port=9092)
 

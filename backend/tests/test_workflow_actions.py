@@ -134,6 +134,32 @@ def test_a_dead_holder_does_not_block_the_start(tracker):
     ensure_port_free(8403, cluster="cap")
 
 
+def test_un_huerfano_sin_trackear_sosteniendo_el_puerto_bloquea_el_arranque(
+    tracker, monkeypatch
+):
+    """El agent de ayer sigue en el 9091 sin entrada en el tracker.
+
+    Para el tracker el puerto está libre, así que cada arranque spawneaba un
+    proceso condenado al bind ("only one usage of each socket address") en
+    loop. El dueño real tiene que bloquear, y nombrado.
+    """
+    monkeypatch.setattr(actions, "_port_owner_pid", lambda port: 2147480000)
+
+    with pytest.raises(StartRefused) as excinfo:
+        ensure_port_free(8403, cluster="cap")
+
+    assert "2147480000" in excinfo.value.reason
+
+
+def test_el_duenio_del_puerto_si_es_el_holder_no_bloquea(tracker, monkeypatch):
+    """La otra mitad: si el que escucha es el holder vivo (o su descendiente),
+    el chequeo de dueño no inventa un conflicto."""
+    _track(tracker, os.getpid(), local_port=8403, cluster="cap2", owner="web", state="error")
+    monkeypatch.setattr(actions, "_port_owner_pid", lambda port: os.getpid())
+
+    ensure_port_free(8403, cluster="cap")  # no raise
+
+
 def test_a_start_limpia_los_fantasmas_del_puerto(tracker):
     """Un proceso que se cae deja su entrada atrás para siempre.
 

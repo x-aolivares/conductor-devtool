@@ -194,7 +194,7 @@ def setup_kafka_configs(cfg: Config | None = None) -> None:
     """Create placeholder config files if missing.
 
     Configs stay in the project (devkit/kafka/config). The tool binaries are
-    installed separately under ~/.horus/tools/kafka.
+    installed separately by Odin under ~/.odin/tools/kafka.
     """
     cfg = cfg or Config()
 

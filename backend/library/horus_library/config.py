@@ -58,17 +58,32 @@ def default_horus_home() -> Path:
     return Path(os.environ.get("HORUS_HOME") or (Path.home() / ".horus"))
 
 
-def default_kafka_path() -> str:
-    """Where Kafka is installed when nothing overrides it: ~/.horus/tools/kafka.
+def default_odin_home() -> Path:
+    """Base dir for Odin-managed tool installations (Odin is the parent/source
+    of truth for runtimes; same convention as odin-devtool's ODIN_HOME)."""
+    return Path(os.environ.get("ODIN_HOME") or (Path.home() / ".odin"))
 
-    Tool binaries/installations live under HORUS_HOME/tools (standardized with
-    Python/Node/AWS tooling). Project configs stay in the repo (devkit/kafka/config).
+
+def legacy_kafka_path() -> str:
+    """Pre-Odin install location: ~/.horus/tools/kafka (fallback only)."""
+    return str(default_horus_home() / "tools" / "kafka")
+
+
+def _kafka_props(base: str) -> Path:
+    return Path(base) / "kafka-core" / "config" / "kraft" / "server.properties"
+
+
+def default_kafka_path() -> str:
+    """Where Kafka is installed when nothing overrides it: ~/.odin/tools/kafka.
+
+    Odin owns runtime installation, so tool binaries live under ODIN_HOME/tools.
+    Project configs stay in the repo (devkit/kafka/config).
 
     Separate from :attr:`Config.kafka_path` on purpose: this is the *default*, with
     no `KAFKA_PATH` override applied. The docs describe the default, so what a
     given machine happens to override must not decide whether they are right.
     """
-    return str(default_horus_home() / "tools" / "kafka")
+    return str(default_odin_home() / "tools" / "kafka")
 
 
 #: El puerto local donde escucha el túnel SSM a la base.
@@ -364,9 +379,20 @@ class Config:
 
     @property
     def kafka_path(self) -> str:
-        # Standardized tool install dir: ~/.horus/tools/kafka
+        # Odin-managed install dir by default: ~/.odin/tools/kafka.
         # Override with KAFKA_PATH env var if needed.
-        return self.get("KAFKA_PATH") or default_kafka_path()
+        override = self.get("KAFKA_PATH")
+        if override:
+            return override
+        default = default_kafka_path()
+        if _kafka_props(default).exists():
+            return default
+        # Migración: máquina que todavía no corrió el bootstrap de Odin pero
+        # tiene Kafka funcional en la locación legacy de Horus.
+        legacy = legacy_kafka_path()
+        if legacy != default and _kafka_props(legacy).exists():
+            return legacy
+        return default
 
     @property
     def kafka_core_path(self) -> str:

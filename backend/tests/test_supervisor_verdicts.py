@@ -227,6 +227,44 @@ def test_un_proceso_vivo_que_contesta_sigue_siendo_up(tracker, monkeypatch):
     assert died is False
 
 
+def test_un_puerto_que_responde_de_otro_proceso_no_es_un_up(tracker, monkeypatch):
+    """El caso Kafdrop: el segundo JVM muere en el bind y el probe contesta del primero.
+
+    El pid vigilado sigue vivo un rato (el shim espera a su hijo), el puerto
+    contesta enseguida — de *otra* JVM — y la fila decía 'up' para un proceso
+    que iba a morir a los segundos. Que el dueño del puerto no sea este pid ni
+    un descendiente suyo tiene que contar como "todavía no", y cuando el
+    proceso muere sin haber sido dueño nunca, el veredicto es muerte.
+    """
+    _track(local_port=DEAD_PORT)
+    sup = Supervisor(pid=os.getpid(), port=DEAD_PORT, probe="http")
+    monkeypatch.setattr(
+        supervisor_mod, "probe_for", lambda kind: (lambda port, timeout=5.0: True)
+    )
+    monkeypatch.setattr(supervisor_mod, "_port_owner_pid", lambda port: 2147480000)
+    _dies_on_nth_check(sup, monkeypatch, n=2)
+
+    ok, died = sup.verdict(timeout=30.0)
+
+    assert ok is False
+    assert died is True
+
+
+def test_el_duenio_del_puerto_es_el_propio_proceso_y_es_up(tracker, monkeypatch):
+    """La otra mitad de la identidad: el dueño *es* este pid, cuenta como up."""
+    _track(local_port=DEAD_PORT)
+    sup = Supervisor(pid=os.getpid(), port=DEAD_PORT, probe="http")
+    monkeypatch.setattr(
+        supervisor_mod, "probe_for", lambda kind: (lambda port, timeout=5.0: True)
+    )
+    monkeypatch.setattr(supervisor_mod, "_port_owner_pid", lambda port: os.getpid())
+
+    ok, died = sup.verdict(timeout=30.0)
+
+    assert ok is True
+    assert died is False
+
+
 # --- el motivo esta en el log del proceso -------------------------------------
 
 
