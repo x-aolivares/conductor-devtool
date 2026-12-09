@@ -37,9 +37,11 @@ _KAFKA_API_VERSIONS_KEY = 18
 
 #: Generous enough for a cold JVM and a slow SSM handshake, short enough that
 #: the UI gets an answer while the developer is still watching. Compiling a
-#: three-hundred-table schema is slow and normal; a tunnel that has not answered
-#: in a minute was not going to.
-DEFAULT_TIMEOUT = 30.0
+#: three-hundred-table schema is slow and normal; a cold Kafdrop (Spring +
+#: Undertow, broker starting in parallel) took over 30s to answer its first
+#: probe and was reported 'error' while it was in fact coming up. A resource
+#: that has not answered in a minute was not going to.
+DEFAULT_TIMEOUT = 60.0
 POLL_INTERVAL = 0.5
 
 

@@ -143,3 +143,26 @@ def test_la_fila_de_kafdrop_conserva_el_link(tmp_path):
     ui = next(r for r in resources_for(cfg) if r.key == "kafka-ui")
 
     assert ui.browser_url == f"http://localhost:{KAFDROP_UI_PORT}"
+
+
+def test_un_segundo_arranque_de_ui_se_rechaza_si_ya_hay_una_viva(tmp_path, navegador, monkeypatch):
+    """La segunda JVM no llega ni al bind y el probe marcaba 'up' del pid muerto.
+
+    El guard del broker (`_tracked_broker_alive`) existe porque dos JVM sobre
+    el mismo storage lo corrompen; la UI no tenía el equivalente y un segundo
+    click spawneaba una JVM condenada a "Port 8080 was already in use", cuyo
+    shim además quedaba marcado 'up' porque el puerto —del primer proceso—
+    contestaba.
+    """
+    opened, spawned = navegador
+    monkeypatch.setattr(
+        process_tracker,
+        "get_tracked_processes",
+        lambda **kw: [{"pid": 7171, "alive": True}],
+    )
+
+    with pytest.raises(api_kafka.KafkaUnavailable):
+        _service(tmp_path).up("ui", detach=True, owner=process_tracker.OWNER_WEB)
+
+    assert spawned == [], "no debió spawnear una segunda UI"
+    assert opened == []

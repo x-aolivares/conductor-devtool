@@ -19,6 +19,9 @@ which is also what makes the state survive the browser tab closing.
 
 from __future__ import annotations
 
+import re
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -41,6 +44,42 @@ def _stamp() -> str:
     """La hora, en la misma línea que el paso. El supervisor corre en un hilo
     aparte del request: sin esto no se puede ordenar contra el access log."""
     return time.strftime("%H:%M:%S")
+
+
+def _port_owner_pid(port: int) -> int | None:
+    """Pid que escucha en ``port``, o ``None`` si no se pudo saber.
+
+    Best effort a propósito: ``None`` significa "sin información", nunca
+    "nadie escucha". Quien pregunta decide qué hacer con la ausencia — la
+    respuesta es seguir con el probe, no inventar un dueño.
+
+    Existe porque el probe contesta *del puerto*, no de este proceso: una
+    segunda JVM muere en el bind ("Port 8080 was already in use") y su probe
+    veía la respuesta de la primera, marcando 'up' un pid muerto. Preguntar
+    quién escucha, y aceptar solo a este pid o a un descendiente suyo (el
+    shim de Python que lanza Kafdrop es el padre de la JVM), cierra ese hueco.
+    """
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(
+                ["netstat", "-ano", "-p", "TCP"],
+                capture_output=True, text=True, timeout=10,
+            ).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) >= 5 and parts[3] == "LISTENING" and parts[1].endswith(f":{port}"):
+                    return int(parts[4])
+            return None
+        out = subprocess.run(
+            ["ss", "-tlnp"], capture_output=True, text=True, timeout=10,
+        ).stdout
+        for line in out.splitlines():
+            m = re.search(rf":{port}\b.*?pid=(\d+)", line)
+            if m:
+                return int(m.group(1))
+        return None
+    except Exception:  # noqa: BLE001 - sin dueño conocido se sigue con el probe
+        return None
 
 #: How much of a failed process's own output to quote in the verdict. Three lines
 #: is what a JVM stack trace, an `aws:` error and a bind failure each need to say
@@ -232,12 +271,28 @@ class Supervisor:
         listening. The row then says "up" for a process that died two minutes
         ago, and the developer looks at a green row while the broker he started
         is not running. So a successful probe is confirmed against the process
-        before it is believed.
+        before it is believed. The listener's identity is part of that
+        confirmation: a probe that answers off a *foreign* process (a second
+        Kafdrop JVM dying at bind time while the first one serves the port)
+        does not count as this process answering, so the wait continues until
+        this process either owns the port or dies trying.
         """
         from horus_library.application.workflow.readiness import wait_for
 
+        probe = probe_for(self.probe)
+
+        def _ours_answers() -> bool:
+            if not probe(self.port, 2.0):
+                return False
+            owner = _port_owner_pid(self.port)
+            if owner is None:
+                return True  # sin información del dueño, no bloquear un arranque sano
+            # El que escucha tiene que ser este proceso o un hijo suyo (el shim
+            # es el padre de la JVM). Otro dueño = el puerto contesta de otro.
+            return process_identity.is_descendant(owner, self.pid)
+
         ok = wait_for(
-            lambda: probe_for(self.probe)(self.port, 2.0),
+            _ours_answers,
             timeout=timeout,
             abort=lambda: not self.still_running(),
         )
