@@ -63,7 +63,7 @@ def test_setup_runs_to_completion(monkeypatch, tmp_path, capsys):
     cli.setup()
 
     out = capsys.readouterr().out
-    assert "Setup complete" in out, f"setup() did not finish. Output was:\n{out}"
+    assert "Setup (config) completo" in out, f"setup() did not finish. Output was:\n{out}"
 
 
 def test_setup_does_not_crash_on_any_step(monkeypatch, tmp_path, capsys):
@@ -76,7 +76,7 @@ def test_setup_does_not_crash_on_any_step(monkeypatch, tmp_path, capsys):
     cli.setup()
 
     out = capsys.readouterr().out
-    assert "Setup complete" in out
+    assert "Setup (config) completo" in out
     assert "Traceback" not in out and "NameError" not in out
 
 
@@ -86,19 +86,20 @@ def test_setup_runs_when_bashrc_missing_entirely(monkeypatch, tmp_path, capsys):
 
     cli.setup()
 
-    assert "Setup complete" in capsys.readouterr().out
+    assert "Setup (config) completo" in capsys.readouterr().out
 
 
-def test_setup_installs_backend_and_frontend_deps(monkeypatch, tmp_path, capsys):
+def test_setup_does_not_install_deps(monkeypatch, tmp_path, capsys):
+    """Setup is config-only now; install.sh owns dependency installation."""
     calls = _stub_everything(monkeypatch, tmp_path)
     (tmp_path / ".bashrc").write_text("")
 
     cli.setup()
 
     joined = [" ".join(c) for c in calls]
-    assert any("pip install -e" in c for c in joined), "backend editable install missing"
-    assert any(c.endswith("npm install") or " npm install" in c for c in joined), (
-        "frontend npm install missing"
+    assert not any("pip install -e" in c for c in joined), "setup must not install backend deps"
+    assert not any(c.endswith("npm install") or " npm install" in c for c in joined), (
+        "setup must not install frontend deps"
     )
 
 
@@ -113,7 +114,7 @@ def test_setup_is_idempotent(monkeypatch, tmp_path, capsys):
     cli.setup()
     second = (tmp_path / ".bashrc").read_text(encoding="utf-8")
 
-    assert "Setup complete" in capsys.readouterr().out
+    assert "Setup (config) completo" in capsys.readouterr().out
     assert first.count('eval "$(horus init bash)"') == second.count(
         'eval "$(horus init bash)"'
     ), "second run duplicated the shell integration line"
@@ -122,65 +123,43 @@ def test_setup_is_idempotent(monkeypatch, tmp_path, capsys):
 
 # --- --front / --back ------------------------------------------------------
 #
-# Los flags parten el comando en dos mitades. El riesgo no es que una mitad
-# falle, es que la otra se cuele: un `--front` que toca el .bashrc del
-# desarrollador, o un `--back` que dispara un npm install de tres minutos, son
-# los dos bugs que hay que cazar.
+# Compat: flags are accepted but installation is owned by install.sh.
 
 
-def test_setup_without_flags_does_both_halves(monkeypatch, tmp_path, capsys):
+def test_setup_without_flags_runs_config_only(monkeypatch, tmp_path, capsys):
     calls = _stub_everything(monkeypatch, tmp_path)
 
     cli.setup(front=False, back=False)
 
+    out = capsys.readouterr().out
+    assert "Setup (config) completo" in out
     joined = [" ".join(c) for c in calls]
-    assert any("pip install -e" in c for c in joined)
-    assert any("npm install" in c for c in joined)
+    assert not any("pip install -e" in c for c in joined)
+    assert not any("npm install" in c for c in joined)
 
 
-def test_setup_front_only_installs_frontend_deps(monkeypatch, tmp_path, capsys):
+def test_setup_front_flag_is_accepted_compat_noop(monkeypatch, tmp_path, capsys):
     calls = _stub_everything(monkeypatch, tmp_path)
-    (tmp_path / ".bashrc").write_text("")
 
     cli.setup(front=True, back=False)
 
-    joined = [" ".join(c) for c in calls]
-    assert any("npm install" in c for c in joined), "frontend deps missing"
-    assert not any("pip install -e" in c for c in joined), "--front touched the backend"
-
-    # Nada de shell, config, Kafka ni perfil AWS.
-    assert (tmp_path / ".bashrc").read_text() == "", "--front wrote to .bashrc"
     out = capsys.readouterr().out
-    assert "Kafka:" not in out
-    assert "AWS profile:" not in out
-    assert "Config files:" not in out
+    assert "Setup (config) completo" in out
+    joined = [" ".join(c) for c in calls]
+    assert not any("pip install -e" in c for c in joined)
+    assert not any("npm install" in c for c in joined)
 
 
-def test_setup_back_only_installs_backend_deps(monkeypatch, tmp_path, capsys):
+def test_setup_back_flag_is_accepted_compat_noop(monkeypatch, tmp_path, capsys):
     calls = _stub_everything(monkeypatch, tmp_path)
-    (tmp_path / ".bashrc").write_text("")
 
     cli.setup(front=False, back=True)
 
-    joined = [" ".join(c) for c in calls]
-    assert any("pip install -e" in c for c in joined), "backend deps missing"
-    assert not any("npm install" in c for c in joined), "--back ran npm install"
-
     out = capsys.readouterr().out
-    assert "Kafka:" in out
-    assert "AWS profile:" in out
-    assert "Python Scripts on PATH" in (tmp_path / ".bashrc").read_text()
-
-
-def test_setup_front_does_not_migrate_backend_resources(monkeypatch, tmp_path):
-    """La migración de build/, config/ y data/ es del backend, no de la web."""
-    _stub_everything(monkeypatch, tmp_path)
-    migrated = []
-    monkeypatch.setattr(cli, "migrate_backend_resources", lambda root: migrated.append(root))
-
-    cli.setup(front=True, back=False)
-
-    assert migrated == []
+    assert "Setup (config) completo" in out
+    joined = [" ".join(c) for c in calls]
+    assert not any("pip install -e" in c for c in joined)
+    assert not any("npm install" in c for c in joined)
 
 
 def test_setup_rejects_both_flags(monkeypatch, tmp_path):
@@ -192,14 +171,10 @@ def test_setup_rejects_both_flags(monkeypatch, tmp_path):
     assert calls == [], "no debe instalar nada cuando los flags se contradicen"
 
 
-def test_setup_final_message_matches_scope(monkeypatch, tmp_path, capsys):
-    """`--front` no debe prometer 'source ~/.bashrc': no toco el .bashrc."""
+def test_setup_final_message_points_to_install_sh(monkeypatch, tmp_path, capsys):
     _stub_everything(monkeypatch, tmp_path)
 
-    cli.setup(front=True, back=False)
-    front_out = capsys.readouterr().out
-    assert "Frontend setup complete" in front_out
-    assert "source ~/.bashrc" not in front_out
-
-    cli.setup(front=False, back=True)
-    assert "Setup complete" in capsys.readouterr().out
+    cli.setup()
+    out = capsys.readouterr().out
+    assert "Setup (config) completo" in out
+    assert "install.sh" in out

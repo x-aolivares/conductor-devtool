@@ -94,26 +94,24 @@ def test_install_frontend_deps_never_dies_on_failure(monkeypatch, tmp_path, caps
     assert "Frontend install failed" in capsys.readouterr().out
 
 
-def test_install_sh_is_bootstrap_only():
-    """install.sh must not duplicate dependency logic from horus setup."""
+def test_install_sh_owns_toolchain_and_deps():
+    """install.sh is the bootstrap owner for toolchain and project dependencies."""
     text = INSTALL_SH.read_text(encoding="utf-8")
-
-    assert "npm " not in text, "install.sh must not install frontend deps; horus setup owns that"
-    assert "requirements.txt" not in text, "install.sh must not enumerate Python deps"
-    assert "node_modules" not in text
+    assert "npm install" in text
+    assert '-m pip install -e "$REPO_DIR"' in text or "-m pip install -e" in text
 
 
 def test_install_sh_uses_python_m_pip_not_bare_pip():
     """Bare `pip` can resolve to a different interpreter than the script's python."""
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert "python -m pip install -e ." in text
+    assert '-m pip install -e "$REPO_DIR"' in text
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("pip "):
             raise AssertionError(f"bare pip found in install.sh: {stripped}")
 
 
-def test_install_sh_points_to_setup_for_dependencies():
+def test_install_sh_points_to_setup_for_config():
     text = INSTALL_SH.read_text(encoding="utf-8")
     assert "horus setup" in text
 
