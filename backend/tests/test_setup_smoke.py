@@ -63,18 +63,6 @@ def test_setup_runs_to_completion(monkeypatch, tmp_path, capsys):
     cli.setup()
 
     out = capsys.readouterr().out
-    assert "Setup complete" in out, f"setup() did not finish. Output was:\n{out}"
-
-
-def test_setup_does_not_crash_on_any_step(monkeypatch, tmp_path, capsys):
-    """Guards the whole body: a fresh .bashrc exercises the write branches."""
-def test_setup_runs_to_completion(monkeypatch, tmp_path, capsys):
-    """setup() must reach its final line without raising."""
-    _stub_everything(monkeypatch, tmp_path)
-
-    cli.setup()
-
-    out = capsys.readouterr().out
     assert "Setup (config) completo" in out, f"setup() did not finish. Output was:\n{out}"
 
 
