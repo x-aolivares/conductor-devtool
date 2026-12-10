@@ -323,8 +323,25 @@ uninstall_awscli() {
       local py
       py="$(find_python_for_uninstall || true)"
       if [ -n "$py" ]; then
-        "$py" -m pip uninstall -y awscli >/dev/null 2>&1 || true
-        success "[aws] Paquete awscli desinstalado."
+        if "$py" -m pip uninstall -y awscli >/dev/null 2>&1; then
+          success "[aws] Paquete awscli desinstalado."
+        else
+          warn "[aws] pip uninstall de awscli falló con $py (¿sin pip?); se limpia el entrypoint residual igual."
+          local scripts_dir
+          if [ "$PLATFORM" = "windows" ]; then
+            scripts_dir="$("$py" -c "import sys, pathlib; print(pathlib.Path(sys.executable).parent / 'Scripts')" 2>/dev/null || true)"
+          else
+            scripts_dir="$("$py" -c "import sys, pathlib; p=pathlib.Path(sys.executable).parent; print(p if p.name!='bin' else p)" 2>/dev/null || true)"
+          fi
+          if [ -n "$scripts_dir" ]; then
+            for name in aws aws.exe aws.cmd aws-script.py; do
+              if [ -e "$scripts_dir/$name" ]; then
+                rm -f "$scripts_dir/$name"
+                success "[aws] Entrypoint eliminado: $scripts_dir/$name"
+              fi
+            done
+          fi
+        fi
       fi
     fi
     rm -f "$marker"
