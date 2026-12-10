@@ -566,7 +566,10 @@ verify_clean() {
 ODIN_INSTALL_URL="${ODIN_INSTALL_URL:-https://raw.githubusercontent.com/x-aolivares/odin-devtool/master/install.sh}"
 release_via_odin() {
   info "Liberando runtimes via Odin (service: horus-devtool) ..."
-  if bash <(curl -fsSL --ssl-no-revoke "$ODIN_INSTALL_URL") --service horus-devtool --release; then
+  local -a _auth=()
+  if [ -n "${GITHUB_TOKEN:-}" ]; then _auth=(-H "Authorization: Bearer $GITHUB_TOKEN");
+  elif [ -n "${GH_TOKEN:-}" ]; then _auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
+  if bash <(curl -fsSL --ssl-no-revoke "${_auth[@]}" "$ODIN_INSTALL_URL") --service horus-devtool --release; then
     success "Odin procesó la liberación de horus-devtool."
     return 0
   else
