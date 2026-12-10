@@ -5,7 +5,7 @@ name: CI
 # en un momento un test fallo y casi entra igual. Que lo corra GitHub cada vez.
 on:
   push:
-    branches: [master, development, 'release/**', 'feature/**']
+    branches: [master, 'release/**', 'feature/**']
 
 # Varios pushes seguidos a la misma rama: el anterior quedo obsoleto.
 # Solo importa el último commit.
