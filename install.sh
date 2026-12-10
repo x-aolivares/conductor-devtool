@@ -11,7 +11,7 @@
 #   bash install.sh
 #
 # Uso (one-liner, instala/clona si hace falta):
-#   bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/install.sh)
+#   bash <(curl -fsSL --ssl-no-revoke https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/install.sh)
 #
 # (la forma con pipe `curl ... | bash` también funciona, pero no puede recargar
 #  la shell actual automáticamente; en ese caso ejecuta: source ~/.bashrc)
@@ -195,7 +195,7 @@ persist_env_var() {
 download() {
   local url="$1" out="$2"
   if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 --retry-delay 1 -o "$out" "$url"
+    curl -fsSL --ssl-no-revoke --retry 3 --retry-delay 1 -o "$out" "$url"
   elif command -v wget >/dev/null 2>&1; then
     wget -O "$out" "$url"
   else
@@ -1066,7 +1066,7 @@ main() {
   echo "  horus                     # usar la herramienta"
   echo
   echo "Tip: para compartir este instalador:"
-  echo "  bash <(curl -fsSL ${REPO_URL%.git}/raw/master/install.sh)"
+  echo "  bash <(curl -fsSL --ssl-no-revoke ${REPO_URL%.git}/raw/master/install.sh)"
 }
 
 main "$@"

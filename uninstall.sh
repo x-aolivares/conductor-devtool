@@ -9,7 +9,7 @@
 #   bash uninstall.sh
 #
 # Uso (one-liner):
-#   bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/uninstall.sh)
+#   bash <(curl -fsSL --ssl-no-revoke https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/uninstall.sh)
 #
 # Variables opcionales:
 #   HORUS_INSTALL_DIR  Directorio del repo clonado por el instalador (default: $PWD/horus-devtool)
@@ -549,7 +549,7 @@ verify_clean() {
 ODIN_INSTALL_URL="${ODIN_INSTALL_URL:-https://raw.githubusercontent.com/x-aolivares/odin-devtool/master/install.sh}"
 release_via_odin() {
   info "Liberando runtimes via Odin (service: horus-devtool) ..."
-  if bash <(curl -fsSL "$ODIN_INSTALL_URL") --service horus-devtool --release; then
+  if bash <(curl -fsSL --ssl-no-revoke "$ODIN_INSTALL_URL") --service horus-devtool --release; then
     success "Odin procesó la liberación de horus-devtool."
     return 0
   else
