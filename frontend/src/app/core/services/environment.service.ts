@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Api } from '../../api-gen/api';
-import { listEnvironments } from '../../api-gen/functions';
-import { EnvironmentsResponse } from '../../api-gen/models';
+import { deleteEnvFile, getEnvFile, listEnvironments, upsertEnvFile } from '../../api-gen/functions';
+import { EnvFileResponse, EnvironmentsResponse } from '../../api-gen/models';
 
 @Injectable({ providedIn: 'root' })
 export class EnvironmentService {
@@ -30,5 +30,22 @@ export class EnvironmentService {
   reload(): Promise<EnvironmentsResponse> {
     this.pending = null;
     return this.list();
+  }
+
+  get(env: string): Promise<EnvFileResponse> {
+    return this.api.invoke(getEnvFile, { env });
+  }
+
+  save(env: string, content: string): Promise<EnvFileResponse> {
+    return this.api.invoke(upsertEnvFile, { env, body: { content } }).then((res) => {
+      this.pending = null;
+      return res;
+    });
+  }
+
+  delete(env: string): Promise<void> {
+    return this.api.invoke(deleteEnvFile, { env }).then(() => {
+      this.pending = null;
+    });
   }
 }

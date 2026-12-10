@@ -365,7 +365,11 @@ uninstall_session_manager_plugin() {
 # --- 7) PATH / shell integration en ~/.bashrc -------------------------------
 clean_bashrc_path() {
   info "Limpiando entradas de PATH e integración de shell en ~/.bashrc ..."
-  # Marcadores exactos que install.sh escribió.
+  # Marcadores exactos que install.sh escribió. Los de Maven son de la época
+  # en que Horus lo instalaba directo (hoy lo gestiona Odin: su PATH lo
+  # limpia el --release de Odin); quedan por si el bloque viejo está presente.
+  remove_path_block "Maven"
+  remove_path_block "MAVEN_HOME"
   remove_path_block "Python Scripts (horus)"
   remove_path_block "Session Manager Plugin"
   remove_path_block "Node.js"

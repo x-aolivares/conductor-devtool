@@ -75,9 +75,22 @@
     </button>
   </aside>
 
-  <main>
-    <router-outlet />
-  </main>
+  <div class="main-wrap">
+    <header class="topbar" aria-label="Utilitarios">
+      <div class="topbar-spacer"></div>
+      <div class="topbar-actions">
+        <a class="topbar-icon" routerLink="/config" routerLinkActive="active" ariaCurrentWhenActive="page" title="Configuración" aria-label="Configuración">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1 1 0 0 0 .2 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.8.2 1 1 0 0 0-.2.6V21a2 2 0 0 1-4 0v-.1a1 1 0 0 0-1.8-.2 1 1 0 0 0-1.8-.2l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1 1 0 0 0-.2-1.8 1 1 0 0 0-.6-.2H3a2 2 0 0 1 0-4h.1a1 1 0 0 0 .2-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1 1 0 0 0 1.8-.2 1 1 0 0 0 .2-.6V3a2 2 0 0 1 4 0v.1a1 1 0 0 0 1.8.2 1 1 0 0 0 1.8.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1 1 0 0 0 .2 1.8 1 1 0 0 0 .6.2H21a2 2 0 0 1 0 4h-.1a1 1 0 0 0-.6.2z"></path>
+          </svg>
+        </a>
+      </div>
+    </header>
+    <main>
+      <router-outlet />
+    </main>
+  </div>
 
   <app-notice-modal
     [open]="awsPromptOpen()"

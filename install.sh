@@ -2,9 +2,10 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # install.sh — Bootstrap de horus-devtool.
 #
-# Garantiza el toolchain (Python, Node/npm, Angular CLI) en las versiones
-# definidas en backend/config/env.base(.example), instala dependencias y deja
-# `horus` listo en el PATH. Es idempotente: se puede correr varias veces.
+# Garantiza el toolchain (Python, Node/npm, Angular CLI, Java, Maven) en las
+# versiones definidas en backend/config/env.base(.example), instala dependencias
+# y deja `horus` y las herramientas instaladas listos en el PATH. Es
+# idempotente: se puede correr varias veces.
 #
 # Uso (desde el repo):
 #   bash install.sh
@@ -19,7 +20,8 @@
 #   HORUS_REPO_URL     URL git para clonar (default: origin de este repo)
 #   HORUS_INSTALL_DIR  Directorio destino si se clona (default: $PWD/horus-devtool)
 #   HORUS_PYTHON_VERSION / HORUS_NODE_VERSION / HORUS_NPM_VERSION / HORUS_ANGULAR_CLI_VERSION
-#                      Sobrescriben las versiones del env.base
+#                      Sobrescriben las versiones del env.base (Maven lo
+#                      versiona Odin en su toolchain.env)
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
@@ -171,6 +173,23 @@ persist_path() {
     echo "export PATH=\"$dir_posix:\$PATH\""
   } >> "$bashrc"
   success "PATH actualizado en ~/.bashrc ($label)"
+}
+
+persist_env_var() {
+  # Persiste `export NAME="valor"` en ~/.bashrc con marcador `# horus: <label>`.
+  # No duplica si el marcador o un export de la variable ya están (ej. JAVA_HOME de Odin).
+  local name="$1" value="$2" label="$3"
+  local bashrc="$HOME/.bashrc"
+  local marker="# horus: ${label}"
+  if [ -f "$bashrc" ] && { grep -qF "$marker" "$bashrc" || grep -qE "^export ${name}=" "$bashrc"; }; then
+    return 0
+  fi
+  {
+    echo ""
+    echo "$marker"
+    echo "export ${name}=\"${value}\""
+  } >> "$bashrc"
+  success "${name} configurado en ~/.bashrc"
 }
 
 download() {
@@ -826,7 +845,32 @@ install_backend_deps() {
   info "[backend] Instalando paquete (editable) con $PYTHON_CMD ..."
   # sys.executable/pip del python que acabamos de garantizar.
   "$PYTHON_CMD" -m pip install --upgrade pip >/dev/null 2>&1 || warn "No se pudo actualizar pip (continuando)."
-  "$PYTHON_CMD" -m pip install -e "$REPO_DIR"
+
+  # Permite forzar el índice (ej. corporativo/Artifactory) sin depender de
+  # la config global de pip. Si no se define, se usa la config existente.
+  local pip_index_args=()
+  if [ -n "${PIP_INDEX_URL:-}" ]; then
+    pip_index_args+=(--index-url "$PIP_INDEX_URL")
+  fi
+  if [ -n "${PIP_EXTRA_INDEX_URL:-}" ]; then
+    pip_index_args+=(--extra-index-url "$PIP_EXTRA_INDEX_URL")
+  fi
+
+  # build isolation re-descarga setuptools y falla cuando el índice corporativo
+  # sirve un paquete corrupto (hash mismatch / 0 bytes). Si setuptools ya está
+  # disponible, instalamos sin aislamiento usando el entorno actual.
+  if "$PYTHON_CMD" -c "import setuptools" >/dev/null 2>&1; then
+    "$PYTHON_CMD" -m pip install "${pip_index_args[@]}" -e "$REPO_DIR" --no-build-isolation
+  else
+    # Sin setuptools local: intenta instalación normal (build aislado).
+    # Si falla por índice, sugiere instalar setuptools desde el index correcto.
+    if ! "$PYTHON_CMD" -m pip install "${pip_index_args[@]}" -e "$REPO_DIR"; then
+      err "[backend] Falló la instalación. Si el error es hash mismatch de setuptools, ejecuta:"
+      err "  $PYTHON_CMD -m pip install --index-url ${PIP_INDEX_URL:-https://pypi.org/simple} 'setuptools>=68'"
+      err "  $PYTHON_CMD -m pip install -e '$REPO_DIR' --no-build-isolation"
+      return 1
+    fi
+  fi
   success "[backend] Dependencias Python instaladas."
 }
 
@@ -886,6 +930,16 @@ verify() {
   else
     warn "java no está en PATH"; ok=0
   fi
+  if command -v mvn >/dev/null 2>&1; then
+    success "mvn: $(mvn -v 2>/dev/null | head -n 1 | tr -d '\r')"
+  else
+    warn "mvn no está en PATH (los builds Java lo necesitan)"; ok=0
+  fi
+  if command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
+    success "python: $(command -v python3 2>/dev/null || command -v python)"
+  else
+    warn "python no está en PATH en esta sesión"
+  fi
   return $ok
 }
 
@@ -894,7 +948,7 @@ ODIN_INSTALL_URL="${ODIN_INSTALL_URL:-https://raw.githubusercontent.com/x-aoliva
 
 ensure_via_odin() {
   local service="horus-devtool"
-  local needs="python,node,npm,angular,java,awscli,session-manager,kafka"
+  local needs="python,node,npm,angular,java,maven,awscli,session-manager,kafka"
   info "Asegurando runtimes via Odin (source of truth) ..."
   info "  servicio: $service"
   info "  needs:    $needs"
@@ -907,19 +961,36 @@ ensure_via_odin() {
   # Odin corre como proceso hijo: su PATH no llega a esta shell. Agregar los
   # binarios de Odin acá para que install_frontend_deps/verify encuentren
   # npm/node/java (mismo problema que resolvemos abajo para PYTHON_CMD).
-  local odin_dir
-  for odin_dir in \
-    "$HOME/.odin/tools/node" \
-    "$HOME/.odin/tools/node/bin" \
-    "$HOME/.odin/tools/python" \
-    "$HOME/.odin/tools/python/Scripts" \
-    "$HOME/.odin/tools/python/bin" \
-    "$HOME/.odin/tools/java/bin" \
-    "$HOME/.odin/tools/session-manager-plugin/bin" \
-    "$HOME/.odin/tools/kafka/kafka-core/bin" \
-  ; do
+  # Maven va en $needs como el resto: lo instala Odin (capacidad `maven`,
+  # versión en su toolchain.env) y acá solo se activa/persiste su bin.
+  local odin_pair odin_dir odin_label
+  local -a odin_pairs=(
+    "$HOME/.odin/tools/node|Odin Node"
+    "$HOME/.odin/tools/node/bin|Odin Node bin"
+    "$HOME/.odin/tools/python|Odin Python"
+    "$HOME/.odin/tools/python/Scripts|Odin Python Scripts"
+    "$HOME/.odin/tools/python/bin|Odin Python bin"
+    "$HOME/.odin/tools/java/bin|Odin Java"
+    "$HOME/.odin/tools/session-manager-plugin/bin|Odin Session Manager Plugin"
+    "$HOME/.odin/tools/kafka/kafka-core/bin|Odin Kafka"
+    "$HOME/.odin/tools/maven/bin|Odin Maven"
+  )
+  for odin_pair in "${odin_pairs[@]}"; do
+    odin_dir="${odin_pair%%|*}"
+    odin_label="${odin_pair##*|}"
     prepend_path "$odin_dir"
+    # Persistir en ~/.bashrc lo que exista: si la tool ya estaba instalada,
+    # Odin no vuelve a persistir su PATH y sin esto la dependencia quedaría
+    # solo en la sesión del instalador. persist_path deduplica por directorio.
+    if [ -d "$odin_dir" ]; then
+      persist_path "$odin_dir" "$odin_label"
+    fi
   done
+  # JAVA_HOME de Odin tampoco llega a esta shell (lo usa Maven, p. ej.).
+  if [ -z "${JAVA_HOME:-}" ] && [ -d "$HOME/.odin/tools/java/bin" ]; then
+    export JAVA_HOME="$HOME/.odin/tools/java"
+    persist_env_var JAVA_HOME "$HOME/.odin/tools/java" "JAVA_HOME"
+  fi
   hash -r 2>/dev/null || true
 
   # Re-resolver python después de Odin (puede haberlo instalado en ~/.odin/tools)
@@ -948,7 +1019,7 @@ main() {
   cd "$REPO_DIR"
 
   load_versions
-  info "Versiones objetivo (proyecto): Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION}"
+  info "Versiones objetivo (proyecto): Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION} | Maven: el de Odin (toolchain.env)"
   info "Runtimes los gestiona Odin (source of truth): $ODIN_INSTALL_URL"
   echo
 
