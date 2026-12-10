@@ -14,6 +14,9 @@ import { WorkflowDatabasePage } from './pages/workflow-database/workflow-databas
 import { WorkflowKafkaPage } from './pages/workflow-kafka/workflow-kafka';
 import { WorkflowServicesPage } from './pages/workflow-services/workflow-services';
 import { WorkflowTunnelsPage } from './pages/workflow-tunnels/workflow-tunnels';
+import { ConfigEnvsPage } from './pages/config-envs/config-envs';
+import { ConfigHomePage } from './pages/config-home/config-home';
+import { ConfigBasePage } from './pages/config-base/config-base';
 
 // `/params-diff` sí está, pero en modo de solo lectura: comparar dos ambientes es
 // leer, y el comando para aplicar se copia desde la pantalla. Las páginas de
@@ -57,5 +60,8 @@ export const routes: Routes = [
   { path: 'sessions', component: SessionsPage },
   { path: 'sessions/:sessionId', component: SessionDetailPage },
   { path: 'deployments', component: DeploymentsPage },
+  { path: 'config', component: ConfigHomePage },
+  { path: 'config/base', component: ConfigBasePage },
+  { path: 'config/envs', component: ConfigEnvsPage },
   { path: '**', redirectTo: '' },
 ];

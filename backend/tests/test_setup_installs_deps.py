@@ -104,11 +104,39 @@ def test_install_sh_owns_toolchain_and_deps():
 def test_install_sh_uses_python_m_pip_not_bare_pip():
     """Bare `pip` can resolve to a different interpreter than the script's python."""
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert '-m pip install -e "$REPO_DIR"' in text
+    assert '-m pip install' in text
+    assert '-e "$REPO_DIR"' in text
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("pip "):
             raise AssertionError(f"bare pip found in install.sh: {stripped}")
+
+
+def test_install_sh_delegates_maven_to_odin():
+    """Maven is an Odin runtime: horus asks for it via --need and must not
+    download it directly (that logic lives in odin-devtool's maven capability)."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert 'needs="python,node,npm,angular,java,maven,awscli,session-manager,kafka"' in text
+    assert "ensure_maven" not in text
+    assert "apache-maven-" not in text
+    assert "dlcdn.apache.org/maven" not in text
+    # Odin's maven bin is put on PATH in-session and persisted to ~/.bashrc.
+    assert '"$HOME/.odin/tools/maven/bin|Odin Maven"' in text
+
+
+def test_install_sh_verifies_mvn_on_path():
+    """verify() must fail loud when mvn is missing (Java builds need it)."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert "command -v mvn" in text
+    assert "mvn -v" in text
+
+
+def test_env_example_does_not_pin_maven_version():
+    """Odin's toolchain.env is the source of truth for the Maven version."""
+    env_example = (
+        REPO_ROOT / "backend" / "config" / "env.base.example"
+    ).read_text(encoding="utf-8")
+    assert "MAVEN_VERSION=" not in env_example
 
 
 def test_install_sh_points_to_setup_for_config():

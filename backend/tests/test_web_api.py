@@ -75,6 +75,9 @@ class _FakeConfig:
     def is_local(self):
         return self._env == "local"
 
+    def get(self, key, default=None):
+        return default
+
 
 def _fake_with_env(env):
     if env == "broken":

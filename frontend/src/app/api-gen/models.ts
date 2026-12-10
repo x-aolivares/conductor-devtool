@@ -26,6 +26,8 @@ export type { DeploymentReposResponse } from './models/deployment-repos-response
 export type { DeploymentsBranchesRequest } from './models/deployments-branches-request';
 export type { DeploymentsBranchesResponse } from './models/deployments-branches-response';
 export type { DiffResponse } from './models/diff-response';
+export type { EnvFileResponse } from './models/env-file-response';
+export type { EnvFileUpsertRequest } from './models/env-file-upsert-request';
 export type { EnvironmentInfo } from './models/environment-info';
 export type { EnvironmentsResponse } from './models/environments-response';
 export type { ExecuteParamsRequest } from './models/execute-params-request';

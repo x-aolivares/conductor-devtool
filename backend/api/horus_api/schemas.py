@@ -314,6 +314,7 @@ class UpdateSessionItemRequest(BaseModel):
 
 class EnvironmentInfo(BaseModel):
     env: str
+    aws_environment: str | None = None
     region: str | None = None
     profile: str | None = None
     load_error: str | None = None
@@ -324,7 +325,17 @@ class EnvironmentInfo(BaseModel):
 class EnvironmentsResponse(BaseModel):
     config_dir: str
     override_set: bool
+    base_exists: bool = False
     environments: list[EnvironmentInfo]
+
+
+class EnvFileResponse(BaseModel):
+    env: str
+    content: str
+
+
+class EnvFileUpsertRequest(BaseModel):
+    content: str = "" 
 
 
 class DiffResponse(BaseModel):
