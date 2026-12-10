@@ -29,7 +29,8 @@ tracker de tickets, así que el **código de la iniciativa** se genera con una r
    (hay que cambiar las siglas)?
 4. Con el código confirmado: `git fetch origin`, crea `release/<CODIGO>` desde
    `origin/master` y pushéala sin commits; luego crea
-   `feature/<CODIGO>-<descripcion-corta>` desde esa release.
+   `feature/<CODIGO>-<descripcion-corta>` también desde `origin/master` (no
+   desde la release: ambas ramas nacen de master).
 
 La descripción corta va en minúsculas y con guiones
 (`feature/HSKL-202612-quitar-compose`). Varias features de la misma iniciativa
@@ -43,20 +44,19 @@ rama protegida falla, y no hay que intentar rodearlo.
 | Rama | Qué es | Nace de | Va hacia |
 |---|---|---|---|
 | `master` | Producto final, lo que usa el usuario | — | — |
-| `development` | Rama de respaldo, recibe todo lo entregado | `master` | — |
-| `release/<CODIGO>` | Un entregable pequeño (días, no meses) | `master` | `master` y `development` |
-| `feature/<CODIGO>-<descripcion>` | El trabajo concreto de una iniciativa | `release/<CODIGO>` | `release/<CODIGO>` |
+| `release/<CODIGO>` | Un entregable pequeño (días, no meses) | `master` | `master` |
+| `feature/<CODIGO>-<descripcion>` | El trabajo concreto de una iniciativa | `master` | `release/<CODIGO>` |
+
+No hay rama `development` (eliminada): todo nace de `master`.
 
 Reglas:
 
-- **Nunca** commitees ni pushees a `master`, `development` ni `release/*`.
-- Se trabaja siempre en `feature/<CODIGO>-<descripcion>`, creada desde su
-  `release/<CODIGO>`. El `<CODIGO>` (`SIGLAS-AAAAMM`) es el mismo en la release, en
+- **Nunca** commitees ni pushees a `master` ni `release/*`.
+- Se trabaja siempre en `feature/<CODIGO>-<descripcion>`, creada desde
+  `master`. El `<CODIGO>` (`SIGLAS-AAAAMM`) es el mismo en la release, en
   la feature y en el scope de los commits.
 - El PR de una feature va **solo** hacia su `release/<CODIGO>`.
-- Los PR de `release/<CODIGO>` hacia `master` y hacia `development` los abre y
-  aprueba el mantenedor. `development` **nunca** se mergea a `master`, y solo
-  recibe ramas `release/*`.
+- El PR de `release/<CODIGO>` hacia `master` lo abre y aprueba el mantenedor.
 - Cualquier otra combinación origen → destino la rechaza el check
   `validar-flujo-de-ramas`. Una release debe cumplir
   `^release/[A-Z]{2,8}-20[0-9]{2}(0[1-9]|1[0-2])$`.
@@ -69,12 +69,10 @@ Reglas:
 
 - `.github/CODEOWNERS`: toda aprobación pasa por el mantenedor.
 - `.github/workflows/validar-flujo-de-ramas.yml`: valida origen → destino en cada PR.
-- Rulesets sobre `master`, `development` y `release/**`: PR obligatorio, 1
+- Rulesets sobre `master` y `release/**`: PR obligatorio, 1
   aprobación de code owner, checks obligatorios (`validar-flujo-de-ramas` y los
   tres jobs de CI), sin force push.
-- Método de merge: `squash` para feature → release; `merge` para release → master
-  y release → development (con squash, las ramas acumulan commits distintos con el
-  mismo contenido y generan conflictos).
+- Método de merge: `squash` para feature → release; `merge` para release → master.
 - **Los nombres de los checks son parte del contrato.** Renombrar un job de
   `ci.yml` o de `validar-flujo-de-ramas.yml` rompe el ruleset: el check requerido
   deja de existir y todos los PR quedan bloqueados. Si hay que renombrar uno,
@@ -193,7 +191,7 @@ When a user requests an adjustment:
    `python -m ruff check backend backend/tests`
 4. `git add -A && git commit -m "tipo(<CODIGO>): descripción concisa"`
 5. `git push -u origin feature/<CODIGO>-<descripcion>` and open a PR **towards
-   `release/<CODIGO>`** (never towards `master` or `development`)
+   `release/<CODIGO>`** (never towards `master`)
 
 The initiative code goes in the scope of the message — see
 [Commit message format](#commit-message-format).
@@ -210,14 +208,13 @@ cuando las features del release ya están mergeadas y probadas:
 
 1. Bumpear `version` en `pyproject.toml` según la tabla de [Versioning](#versioning)
 2. Commit: `chore(<CODIGO>): bump versión a X.Y.Z`
-3. Abrir dos PR desde `release/<CODIGO>`: uno hacia `master` y otro hacia
-   `development`, ambos con método de merge `merge`
+3. Abrir un PR desde `release/<CODIGO>` hacia `master`, con método de merge `merge`
 4. El mantenedor revisa, prueba la app y mergea. Nada se mergea sin su aprobación
 
 ## CI
 
 `.github/workflows/ci.yml` is where the gate really runs. It runs on every PR
-towards `master`, `development` and `release/**`, **without `paths` filters**:
+towards `master` and `release/**`, **without `paths` filters**:
 a required check that does not run leaves the PR blocked forever. Three jobs:
 
 - **backend** (Linux): ruff, pytest with coverage, and the check that
