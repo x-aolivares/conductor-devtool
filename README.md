@@ -8,7 +8,7 @@ conexión a bases de datos Aurora, Kafka local y más.
 Instala/clona el proyecto y deja listo el toolchain completo (idempotente). Requiere **Git** y, en Windows, **Git Bash** (o MSYS2/UCRT64).
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/install.sh)
+bash <(curl -fsSL --ssl-no-revoke https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/install.sh)
 ```
 
 - Si lo ejecutás desde una carpeta (ej. `C:/Development/tools`) clona el repo ahí (`./horus-devtool`) e instala.
@@ -18,7 +18,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/ma
 ## Desinstalación
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/uninstall.sh)
+bash <(curl -fsSL --ssl-no-revoke https://raw.githubusercontent.com/x-aolivares/horus-devtool/master/uninstall.sh)
 ```
 
 - Si lo ejecutás desde fuera del repo, desinstala todo y elimina el repo clonado en esa ruta.
