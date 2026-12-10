@@ -70,7 +70,7 @@ export class DeploymentsPage {
   private readonly envApi = inject(EnvironmentService);
   private readonly slot = new CancelSlot();
 
-  mode = signal<DeploymentMode>('flow');
+  mode = signal<DeploymentMode>('repo');
 
   repo = signal('');
   busy = signal(false);

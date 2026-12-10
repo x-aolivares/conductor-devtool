@@ -61,7 +61,7 @@ def test_sin_token_la_fila_conserva_lo_que_ya_se_resolvio():
     row = ecs_branch.environment_deployment("repo", "qa", PARAMETERS)
 
     assert row["status"] == "circleci_unavailable"
-    assert row["task_definition_family"] == "horus-trnxd-payment-aggregator-qa-family"
+    assert row["task_definition_family"] == "trnxd-payment-aggregator-qa-family"
     assert row["task_definition_revision"] == 39
     assert row["pipeline_id"] == 210
     assert row["branch"] is None
@@ -85,7 +85,7 @@ def test_una_familia_inexistente_no_inventa_rama(monkeypatch):
     assert row["pipeline_id"] is None
     assert row["branch"] is None
     # El mensaje lleva el nombre que se buscó, que es lo que hay que corregir.
-    assert "horus-trnxd-payment-aggregator-qa-family" in row["message"]
+    assert "trnxd-payment-aggregator-qa-family" in row["message"]
 
 
 def test_una_imagen_sin_tag_de_pipeline_no_inventa_pipeline(monkeypatch):
@@ -319,7 +319,7 @@ def test_las_urls_se_construyen_con_lo_ya_resuelto(sin_circleci, monkeypatch):
     )
     assert row["task_definition_url"] == (
         "https://us-west-1.console.aws.amazon.com/ecs/v2/task-definitions/"
-        "horus-trnxd-payment-aggregator-qa-family/39?region=us-west-1"
+        "trnxd-payment-aggregator-qa-family/39?region=us-west-1"
     )
     # Sin CIRCLECI_TOKEN no se resuelve la rama, así que no hay link a Bitbucket.
     assert row["bitbucket_branch_url"] is None
@@ -405,7 +405,7 @@ class _FakeEcs:
                         "serviceArns": [
                             "arn:aws:ecs:us-west-1:1:service/c/horus-trnxd-otro-qa-Svc-1",
                             "arn:aws:ecs:us-west-1:1:service/c/"
-                            "horus-trnxd-payment-aggregator-qa-ServiceBlueGreen-422ZTiE0lGuY",
+                            "trnxd-payment-aggregator-qa-ServiceBlueGreen-422ZTiE0lGuY",
                         ]
                     }
                 ],
@@ -421,7 +421,7 @@ def test_el_link_del_servicio_apunta_a_la_salud_en_la_consola(monkeypatch):
     assert url == (
         "https://us-west-1.console.aws.amazon.com/ecs/v2/clusters/"
         "horus-commons-capabilities-infra-qa-cluster/services/"
-        "horus-trnxd-payment-aggregator-qa-ServiceBlueGreen-422ZTiE0lGuY/health"
+        "trnxd-payment-aggregator-qa-ServiceBlueGreen-422ZTiE0lGuY/health"
         "?region=us-west-1"
     )
 

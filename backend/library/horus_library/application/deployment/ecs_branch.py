@@ -9,10 +9,8 @@ Son cuatro saltos y cada uno depende del anterior:
 3. **El tag** — ``:build.<n>``, donde ``n`` es el número de pipeline de CircleCI.
 4. **CircleCI** — ese pipeline dice en qué rama se compiló.
 
-La cadena está verificada contra AWS real (us-west-1, cuenta 972875568331) el
-2026-10-07 con ``horus-trnxd-backend-payment-aggregator``: la familia
-``horus-trnxd-payment-aggregator-qa-family`` está en la revisión 39 y su imagen
-es ``...:build.210``, el mismo pipeline que se abre a mano en el navegador.
+Nota: la familia ECS se resuelve como ``<repo>-<env>-family`` usando el nombre
+del repo que se consulta (el valor que ingresa el usuario).
 
 De la imagen se copia lo que se **ve** en la caja, no el crudo: el que pega en
 una terminal quiere lo mismo que estaba leyendo.
@@ -298,16 +296,31 @@ def read_branch_head_commit(repo: str, branch: str, cfg) -> str | None:
     return commit if isinstance(commit, str) and commit else None
 
 
-def task_definition_family(parameters: dict, env: str) -> str:
-    """`horus-<group>-<service>-<env>-family`.
+def _deployment_base_name(repo: str, parameters: dict | None = None) -> str:
+    """Base del nombre en ECS (familia/servicio) para un repo.
 
-    Ojo: el `task_definition_type` del parameters.json ("backend") aparece en el
-    nombre del repo pero NO en el de la familia. Por eso no se arma con todos los
-    campos: sólo con los dos que la familia usa.
+    La familia/servicio no incluye `task_definition_type` (ej. "backend")
+    aunque sí aparece en el nombre del repo.
+      yappy-trnxd-backend-payment-aggregator -> yappy-trnxd-payment-aggregator
     """
-    return (
-        f"horus-{parameters['group_name']}-{parameters['service_name']}-{env}-family"
-    )
+    base = repo
+    task_type = (parameters or {}).get("task_definition_type")
+    if task_type and f"-{task_type}-" in repo:
+        return repo.replace(f"-{task_type}-", "-", 1)
+    if parameters and parameters.get("group_name") and parameters.get("service_name"):
+        group = parameters["group_name"]
+        service = parameters["service_name"]
+        prefix = ""
+        marker = f"-{group}-"
+        if marker in repo:
+            prefix = repo.split(marker, 1)[0] + "-"
+        return f"{prefix}{group}-{service}"
+    return base
+
+
+def task_definition_family(repo: str, env: str, parameters: dict | None = None) -> str:
+    """Nombre de la familia de task definition en ECS."""
+    return f"{_deployment_base_name(repo, parameters)}-{env}-family"
 
 
 def pipeline_id_from_image(image: str) -> int | None:
@@ -372,17 +385,17 @@ def deployed_task_definition(cfg, family: str, service_name: str) -> tuple[int, 
     return int(described.get("revision", 0)), service_container.get("image", "")
 
 
-def service_health_url(cfg, parameters: dict, env: str) -> str | None:
+def service_health_url(cfg, parameters: dict, env: str, repo: str | None = None) -> str | None:
     """Link a la pestaña de salud del servicio en la consola de ECS.
 
     El nombre del servicio lo genera CloudFormation con un sufijo
-    (`horus-trnxd-commercial-qa-ServiceBlueGreen-422ZTiE0lGuY`), así que no se
+    (`<repo>-<env>-ServiceBlueGreen-...`), así que no se
     puede armar: hay que preguntarle a ECS. Nunca tira: sin el link la fila sigue
     mostrando la task definition.
     """
     try:
         ecs = aws_clients.client_for_cfg("ecs", cfg)
-        wanted = parameters.get("cluster") or ""
+        wanted = (parameters or {}).get("cluster") or ""
         cluster = None
         for page in ecs.get_paginator("list_clusters").paginate():
             for arn in page.get("clusterArns", []):
@@ -394,7 +407,8 @@ def service_health_url(cfg, parameters: dict, env: str) -> str | None:
                 break
         if cluster is None:
             return None
-        prefix = f"horus-{parameters['group_name']}-{parameters['service_name']}-{env}-"
+        base = _deployment_base_name(repo or "", parameters) if repo else f"{(parameters or {}).get('group_name','')}-{(parameters or {}).get('service_name','')}"
+        prefix = f"{base}-{env}-"
         for page in ecs.get_paginator("list_services").paginate(cluster=cluster):
             for arn in page.get("serviceArns", []):
                 service = arn.rsplit("/", 1)[-1]
@@ -584,6 +598,15 @@ def _commit_subject(commit) -> str | None:
     return None
 
 
+def _service_name_for_repo(repo: str, parameters: dict) -> str:
+    """Nombre del container dentro de la task definition.
+
+    El container usa `service_name` del parameters.json (no el nombre completo
+    del repo).
+    """
+    return parameters["service_name"]
+
+
 def environment_deployment(
     repo: str, env: str, parameters: dict, cfg=None
 ) -> dict:
@@ -632,8 +655,8 @@ def environment_deployment(
         row.update(status="not_applicable", message="Ambiente local: no tiene ECS.")
         return row
 
-    service_name = parameters["service_name"]
-    family = task_definition_family(parameters, env)
+    service_name = _service_name_for_repo(repo, parameters)
+    family = task_definition_family(repo, env, parameters)
     row["task_definition_family"] = family
 
     try:
@@ -648,7 +671,7 @@ def environment_deployment(
             f"https://{cfg.region}.console.aws.amazon.com/ecs/v2/task-definitions/"
             f"{family}/{revision}?region={cfg.region}"
         )
-        row["service_url"] = service_health_url(cfg, parameters, env)
+        row["service_url"] = service_health_url(cfg, parameters, env, repo=repo)
 
     pipeline_id = pipeline_id_from_image(image)
 
