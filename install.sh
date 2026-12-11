@@ -245,6 +245,9 @@ python_matches() {
 locate_python() {
   local candidates=()
   if [ "$PLATFORM" = "windows" ]; then
+    # Layout versionado de Odín: current/ primero (ruta estable a la activa).
+    local odin_py="$HOME/.odin/tools/python/current/python.exe"
+    [ -x "$odin_py" ] && candidates+=("$odin_py")
     local local_py="$TOOLS_DIR/python/python.exe"
     [ -x "$local_py" ] && candidates+=("$local_py")
     # py launcher
@@ -254,6 +257,10 @@ locate_python() {
       [ -n "$py_path" ] && candidates+=("$py_path")
     fi
   else
+    local odin_py="$HOME/.odin/tools/python/current/bin/python${PYTHON_MM}"
+    [ -x "$odin_py" ] && candidates+=("$odin_py")
+    odin_py="$HOME/.odin/tools/python/current/bin/python3"
+    [ -x "$odin_py" ] && candidates+=("$odin_py")
     local local_py="$TOOLS_DIR/python/bin/python${PYTHON_MM}"
     [ -x "$local_py" ] && candidates+=("$local_py")
     local_py="$TOOLS_DIR/python/bin/python3"
@@ -394,7 +401,19 @@ node_matches() {
 }
 
 locate_node() {
-  # preferir el gestionado por horus
+  # Preferir el de Odín (layout versionado: current -> activa; fuente única
+  # de runtimes), luego el gestionado por horus.
+  local odin_node="$HOME/.odin/tools/node/current"
+  if [ "$PLATFORM" = "windows" ]; then
+    if [ -x "$odin_node/node.exe" ]; then
+      prepend_path "$odin_node"
+      export PATH="$odin_node:$PATH"
+    fi
+  else
+    if [ -x "$odin_node/bin/node" ]; then
+      prepend_path "$odin_node/bin"
+    fi
+  fi
   local managed="$TOOLS_DIR/node"
   if [ "$PLATFORM" = "windows" ]; then
     if [ -x "$managed/node.exe" ]; then
@@ -889,9 +908,9 @@ install_backend_deps() {
     # Sin setuptools local: intenta instalación normal (build aislado).
     # Si falla por índice, sugiere instalar setuptools desde el index correcto.
     if ! "$PYTHON_CMD" -m pip install "${pip_index_args[@]}" -e "$REPO_DIR"; then
-      err "[backend] Falló la instalación. Si el error es hash mismatch de setuptools, ejecuta:"
-      err "  $PYTHON_CMD -m pip install --index-url ${PIP_INDEX_URL:-https://pypi.org/simple} 'setuptools>=68'"
-      err "  $PYTHON_CMD -m pip install -e '$REPO_DIR' --no-build-isolation"
+      warn "[backend] Falló la instalación. Si el error es hash mismatch de setuptools, ejecuta:"
+      warn "  $PYTHON_CMD -m pip install --index-url ${PIP_INDEX_URL:-https://pypi.org/simple} 'setuptools>=68'"
+      warn "  $PYTHON_CMD -m pip install -e '$REPO_DIR' --no-build-isolation"
       return 1
     fi
   fi
@@ -992,14 +1011,22 @@ ensure_via_odin() {
   # versión en su toolchain.env) y acá solo se activa/persiste su bin.
   local odin_pair odin_dir odin_label
   local -a odin_pairs=(
-    "$HOME/.odin/tools/node|Odin Node"
-    "$HOME/.odin/tools/node/bin|Odin Node bin"
+    "$HOME/.odin/tools/node/current|Odin Node"
+    "$HOME/.odin/tools/node/current/bin|Odin Node bin"
+    "$HOME/.odin/tools/node|Odin Node raiz"
+    "$HOME/.odin/tools/node/bin|Odin Node bin raiz"
+    "$HOME/.odin/tools/python/current|Odin Python actual"
+    "$HOME/.odin/tools/python/current/Scripts|Odin Python Scripts actual"
+    "$HOME/.odin/tools/python/current/bin|Odin Python bin actual"
     "$HOME/.odin/tools/python|Odin Python"
     "$HOME/.odin/tools/python/Scripts|Odin Python Scripts"
     "$HOME/.odin/tools/python/bin|Odin Python bin"
+    "$HOME/.odin/tools/java/current/bin|Odin Java actual"
     "$HOME/.odin/tools/java/bin|Odin Java"
     "$HOME/.odin/tools/session-manager-plugin/bin|Odin Session Manager Plugin"
+    "$HOME/.odin/tools/kafka/current/kafka-core/bin|Odin Kafka actual"
     "$HOME/.odin/tools/kafka/kafka-core/bin|Odin Kafka"
+    "$HOME/.odin/tools/maven/current/bin|Odin Maven actual"
     "$HOME/.odin/tools/maven/bin|Odin Maven"
   )
   for odin_pair in "${odin_pairs[@]}"; do
@@ -1020,19 +1047,26 @@ ensure_via_odin() {
   fi
   hash -r 2>/dev/null || true
 
-  # Re-resolver python después de Odin (puede haberlo instalado en ~/.odin/tools)
+  # Re-resolver python después de Odin (puede haberlo instalado en ~/.odin/tools).
+  # Layout versionado de Odín: la ruta estable es tools/python/current
+  # (apunta a la versión activa); la ruta plana vieja ya no existe, y caer al
+  # `python3` del PATH puede agarrar el stub de Microsoft Store (no corre).
   PYTHON_CMD=""
   if [ -n "${PYTHON_BIN:-}" ]; then
     PYTHON_CMD="$PYTHON_BIN"
   elif [ "$PLATFORM" = "windows" ] && [ -x "$TOOLS_DIR/python/python.exe" ]; then
     PYTHON_CMD="$TOOLS_DIR/python/python.exe"
+  elif [ -x "$HOME/.odin/tools/python/current/python.exe" ]; then
+    PYTHON_CMD="$HOME/.odin/tools/python/current/python.exe"
   elif [ -x "$HOME/.odin/tools/python/python.exe" ]; then
     PYTHON_CMD="$HOME/.odin/tools/python/python.exe"
+  elif [ -x "$HOME/.odin/tools/python/current/bin/python3" ]; then
+    PYTHON_CMD="$HOME/.odin/tools/python/current/bin/python3"
   elif [ -x "$HOME/.odin/tools/python/bin/python3" ]; then
     PYTHON_CMD="$HOME/.odin/tools/python/bin/python3"
-  elif command -v python3 >/dev/null 2>&1; then
+  elif command -v python3 >/dev/null 2>&1 && python3 -V >/dev/null 2>&1; then
     PYTHON_CMD="$(command -v python3)"
-  elif command -v python >/dev/null 2>&1; then
+  elif command -v python >/dev/null 2>&1 && python -V >/dev/null 2>&1; then
     PYTHON_CMD="$(command -v python)"
   fi
 }
