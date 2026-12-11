@@ -97,6 +97,22 @@ win_to_posix() {
   printf '%s' "$p"
 }
 
+# Quita $1 del PATH de Usuario de Windows (inverso de persist_windows_user_path).
+unpersist_windows_user_path() {
+  local posix_dir="$1"
+  command -v powershell.exe >/dev/null 2>&1 || return 0
+  local win_dir
+  win_dir="$(cygpath -w "$posix_dir" 2>/dev/null || printf '%s' "$posix_dir" | sed -E 's#^/([A-Za-z])/#\U\1:\\#; s#/#\\#g')"
+  [ -n "$win_dir" ] || return 0
+  powershell.exe -NoProfile -Command "
+    \$p = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (\$p) {
+      \$parts = \$p -split ';' | Where-Object { \$_ -ne '' -and \$_ -ne '$win_dir' }
+      [Environment]::SetEnvironmentVariable('Path', (\$parts -join ';'), 'User')
+    }
+  " >/dev/null 2>&1 || true
+}
+
 remove_path_block() {
   # Elimina del ~/.bashrc el bloque que install.sh agregó:
   #   linea en blanco (opcional) + comentario marcador + linea export PATH=...
@@ -412,6 +428,15 @@ clean_bashrc_path() {
     grep -vF "$TOOLS_DIR" "$bashrc" > "$tmp" || true
     mv "$tmp" "$bashrc"
     success "Entradas PATH residuales bajo $TOOLS_DIR eliminadas de ~/.bashrc"
+  fi
+
+  # Simétrico a persist_path en install: quitar también del PATH de Usuario.
+  if [ "$PLATFORM" = "windows" ]; then
+    unpersist_windows_user_path "$TOOLS_DIR/python"
+    unpersist_windows_user_path "$TOOLS_DIR/python/Scripts"
+    unpersist_windows_user_path "$TOOLS_DIR/node"
+    unpersist_windows_user_path "$TOOLS_DIR/java/bin"
+    unpersist_windows_user_path "$TOOLS_DIR/session-manager-plugin/bin"
   fi
 }
 

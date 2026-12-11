@@ -164,15 +164,39 @@ persist_path() {
   local dir_posix="$1" label="$2"
   local bashrc="$HOME/.bashrc"
   local marker="# horus: ${label}"
-  if [ -f "$bashrc" ] && grep -qF "$dir_posix" "$bashrc"; then
-    return 0
+  if ! { [ -f "$bashrc" ] && grep -qF "$dir_posix" "$bashrc"; }; then
+    {
+      echo ""
+      echo "$marker"
+      echo "export PATH=\"$dir_posix:\$PATH\""
+    } >> "$bashrc"
+    success "PATH actualizado en ~/.bashrc ($label)"
   fi
-  {
-    echo ""
-    echo "$marker"
-    echo "export PATH=\"$dir_posix:\$PATH\""
-  } >> "$bashrc"
-  success "PATH actualizado en ~/.bashrc ($label)"
+  # En Windows, PowerShell/CMD leen el PATH de Usuario del sistema (no
+  # ~/.bashrc): sin esto las herramientas existen solo dentro de Git Bash.
+  if [ "$PLATFORM" = "windows" ]; then
+    persist_windows_user_path "$dir_posix" "$label"
+  fi
+}
+
+# Agrega $1 (ruta POSIX /c/...) al PATH de Usuario de Windows, sin duplicados.
+persist_windows_user_path() {
+  local posix_dir="$1" label="$2"
+  command -v powershell.exe >/dev/null 2>&1 || return 0
+  local win_dir
+  win_dir="$(cygpath -w "$posix_dir" 2>/dev/null || printf '%s' "$posix_dir" | sed -E 's#^/([A-Za-z])/#\U\1:\\#; s#/#\\#g')"
+  [ -n "$win_dir" ] || return 0
+  if powershell.exe -NoProfile -Command "
+    \$p = [Environment]::GetEnvironmentVariable('Path', 'User')
+    \$parts = @()
+    if (\$p) { \$parts = \$p -split ';' | Where-Object { \$_ -ne '' } }
+    if (\$parts -notcontains '$win_dir') {
+      [Environment]::SetEnvironmentVariable('Path', ((\$parts + '$win_dir') -join ';'), 'User')
+      Write-Output 'added'
+    } else { Write-Output 'present' }
+  " 2>/dev/null | grep -q '^added$'; then
+    success "PATH de Usuario de Windows actualizado ($label): $win_dir"
+  fi
 }
 
 persist_env_var() {
