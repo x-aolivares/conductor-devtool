@@ -182,16 +182,22 @@ debería copiar ese patrón y agregar el ciclado de Tab.
 
 When a user requests an adjustment:
 
-1. Verify the branch: `git branch --show-current` must be
-   `feature/<CODIGO>-<descripcion>` with a valid `<CODIGO>` (`SIGLAS-AAAAMM`).
-   If it is not, stop and ask — see [Ramas](#ramas)
-2. Make the code change (do **not** touch `version` in `pyproject.toml`; it is
-   bumped once per release, see [Release](#release))
+1. Verify the branch: normally you work **on `master`** (direct push, admin
+   bypass — see [Ramas](#ramas)). If the maintainer asked for PR flow, verify
+   `feature/<CODIGO>-<descripcion>` with a valid `<CODIGO>`
+   (`SIGLAS-AAAAMM`). If it is not, stop and ask.
+2. Make the code change (do **not** touch `version` in `pyproject.toml` unless
+   the maintainer asks for a bump/release; it is bumped once per release,
+   see [Release](#release))
 3. Run the gate: `python -m pytest` (includes the ruff gate) and
    `python -m ruff check backend backend/tests`
 4. `git add -A && git commit -m "tipo(<CODIGO>): descripción concisa"`
-5. `git push -u origin feature/<CODIGO>-<descripcion>` and open a PR **towards
-   `release/<CODIGO>`** (never towards `master`)
+5. **Close every task by pushing to `master` immediately**:
+   `git push origin master` (direct, admin bypass). Done means *remote*:
+   verify `git status` is clean and `origin/master` has the new commit, so
+   the change is usable right away from the remote one-liner. Only open a PR
+   (feature → release) when the maintainer explicitly asks for the full
+   flow; never leave work sitting only on a feature branch.
 
 The initiative code goes in the scope of the message — see
 [Commit message format](#commit-message-format).
@@ -203,13 +209,17 @@ commit: `cd frontend && npm run api:gen`. CI checks both halves — the spec
 
 ## Release
 
-Lo hace el mantenedor (o un agente a pedido suyo), en la rama `release/<CODIGO>`,
-cuando las features del release ya están mergeadas y probadas:
+Lo hace el mantenedor (o un agente a pedido suyo) en `master` directo (fase de
+desarrollo actual, bypass admin):
 
 1. Bumpear `version` en `pyproject.toml` según la tabla de [Versioning](#versioning)
 2. Commit: `chore(<CODIGO>): bump versión a X.Y.Z`
-3. Abrir un PR desde `release/<CODIGO>` hacia `master`, con método de merge `merge`
-4. El mantenedor revisa, prueba la app y mergea. Nada se mergea sin su aprobación
+3. `git push origin master` y verificar que el remoto lo tenga
+
+Con flujo completo (para otros colaboradores o cuando lo pida el mantenedor):
+en la rama `release/<CODIGO>`, cuando las features ya están mergeadas y
+probadas, abrir un PR hacia `master` con método de merge `merge`; el
+mantenedor revisa, prueba la app y mergea. Nada se mergea sin su aprobación.
 
 ## CI
 
