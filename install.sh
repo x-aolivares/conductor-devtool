@@ -1045,6 +1045,11 @@ main() {
   info "Repo: $REPO_DIR"
   cd "$REPO_DIR"
 
+  # Registrar la ruta en el registro único de Odín (odin open horus).
+  # Odín es la fuente única: ~/.odin/state/repos/horus.path. Best-effort:
+  # si ~/.odin no es escribible, no debe frenar la instalación de Horus.
+  mkdir -p "$HOME/.odin/state/repos" 2>/dev/null && printf '%s\n' "$REPO_DIR" > "$HOME/.odin/state/repos/horus.path" 2>/dev/null || true
+
   load_versions
   info "Versiones objetivo (proyecto): Python ${PYTHON_VERSION} | Node ${NODE_VERSION} | npm ${NPM_VERSION} | Angular CLI ${ANGULAR_CLI_VERSION} | Maven: el de Odin (toolchain.env)"
   info "Runtimes los gestiona Odin (source of truth): $ODIN_INSTALL_URL"
