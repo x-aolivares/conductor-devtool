@@ -77,7 +77,7 @@ Comandos útiles:
 horus setup               # valida/crea env.base y la integración de shell (sin instalaciones)
 horus config              # mostrar config actual
 horus config dev          # mostrar config de un ambiente
-horus edit                # abrir el proyecto en VS Code
+odin open horus           # ir al repo de Horus (vía Odín)
 ```
 
 > Próximamente la configuración también se podrá editar desde la web (sin tocar archivos a mano).
@@ -146,10 +146,9 @@ horus workflow debug-local qa        # Sesion AWS + tunnel DB + Kafka + agents
 horus version                        # Version instalada
 horus config                         # Mostrar config actual
 horus config dev                     # Mostrar config de un ambiente
-horus home                           # Ir al directorio del proyecto
+odin open horus                        # Ir al directorio del proyecto (vía Odín)
 horus setup                          # Validar/crear config de entorno y shell integration
 horus reload                         # Reinstalar paquete + recargar .bashrc
-horus edit                           # Abrir proyecto en VS Code
 horus py-purge                       # Limpiar cache pip
 ```
 

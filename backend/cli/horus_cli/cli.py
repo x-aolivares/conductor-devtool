@@ -174,7 +174,7 @@ def make_environment(
     content = template.read_text(encoding="utf-8")
     target.write_text(content, encoding="utf-8")
     success(f"Environment created: {target}")
-    info(f"  Edit it with: horus edit {env_name}")
+    info(f"  Edit it with: odin open horus  # + tu editor")
     info("  Then review the values (AWS_INSTANCE, AWS_HOST, DB_*, etc.)")
 
 
@@ -183,12 +183,6 @@ def workspace():
     """Show the project workspace path."""
     cfg = Config()
     print(win_to_posix(cfg.workspace_path))
-
-
-@app.command()
-def home():
-    """Show the horus project root path."""
-    print(win_to_posix(str(get_project_root())))
 
 
 @app.command()
@@ -470,7 +464,6 @@ def init(
         print(rf"""function {name} {{
   $script:HorusExe = (Get-Command horus -CommandType Application).Source
   if ($args[0] -eq "workspace") {{ Set-Location (& $script:HorusExe workspace) }}
-  elseif ($args[0] -eq "home") {{ Set-Location (& $script:HorusExe home) }}
   elseif ($args[0] -eq "reload") {{ & $script:HorusExe reload; . $PROFILE }}
   else {{ & $script:HorusExe @args }}
 }}""")
@@ -481,7 +474,7 @@ def init(
   if [ "$1" = "workspace" ]; then
     cd "$(command horus workspace)"
   elif [ "$1" = "home" ]; then
-    cd "$(command horus home)"
+    odin open horus
   elif [ "$1" = "reload" ]; then
     command horus reload && source ~/.bashrc
   else
@@ -494,7 +487,7 @@ _{name}_completions() {{
   local cur prev words cword
   _init_completion 2>/dev/null || {{ cur="${{COMP_WORDS[COMP_CWORD]}}"; prev="${{COMP_WORDS[COMP_CWORD-1]}}"; }}
 
-  local top_cmds="aws db ssm kafka workflow run stop login exec logs version config workspace home init reload setup edit update ps py-purge uninstall"
+  local top_cmds="aws db ssm kafka workflow run stop login exec logs version config workspace init reload setup update ps py-purge uninstall"
 
   case "${{COMP_WORDS[1]}}" in
     aws)      COMPREPLY=($(compgen -W "session mfa" -- "$cur")) ;;
@@ -657,14 +650,6 @@ def ps():
     console.print(table)
 
 
-@app.command()
-def edit():
-    """Open the horus project in VS Code."""
-    project_root = get_project_root()
-    info(f"Opening {project_root} in VS Code...")
-    subprocess.run(["code", str(project_root)])
-
-
 @app.command(name="py-purge")
 def py_purge():
     """Clear pip cache."""
@@ -713,7 +698,7 @@ def _setup_config(config_dir: Path):
                 content = example.read_text()
                 target.write_text(content)
                 success(f"  Created {target_name} — edit values before using")
-                info(f"    -> horus edit")
+                info(f"    -> odin open horus  # + tu editor")
 
 
 def _setup_shell_and_config(config_dir: Path):
